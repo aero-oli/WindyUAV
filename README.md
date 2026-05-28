@@ -32,9 +32,9 @@ The workflow runs tests, TypeScript, and the production build, creates `plugin.t
 
 ## What it checks
 
-Users can save local UAV limits for sustained wind, gust, precipitation, temperature, CAPE, Kp, optional low cloud cover, and caution margin. Click a Windy map location or open the plugin from a map context location to evaluate forecast days as `GO`, `CAUTION`, or `NO-GO`, then click a day to see the available hour-by-hour forecast steps for that day.
+Users can save and switch between local UAV profiles with limits for sustained wind, gust, precipitation, temperature, CAPE, Kp, optional low cloud cover, and caution margin. Click a Windy map location or open the plugin from a map context location to evaluate forecast days as `GO`, `CAUTION`, or `NO-GO`, then click a day to see the available hour-by-hour forecast steps for that day.
 
-Scoring is always done in normalized internal units: wind/gust in knots, precipitation in mm, temperature in C, CAPE in J/kg, and Kp 0-9. Display units can be set separately for wind, temperature, and precipitation.
+Scoring is always done in normalized internal units: wind/gust in knots, precipitation in mm, temperature in C, CAPE in J/kg, and Kp 0-9. Display units can be set separately for wind, temperature, and precipitation; profile limit inputs use the selected display units and are converted back to the internal units when saved.
 
 Kp is fetched client-side from NOAA/SWPC `noaa-planetary-k-index-forecast.json`. That endpoint currently sends `Access-Control-Allow-Origin: *`. If it fails, the plugin shows `Kp unavailable` and scores the weather without Kp.
 

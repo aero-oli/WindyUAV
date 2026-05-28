@@ -12,7 +12,11 @@ export const pascalToHectopascal = (value: number): number => value / 100;
 
 export const celsiusToFahrenheit = (value: number): number => value * 1.8 + 32;
 
+export const fahrenheitToCelsius = (value: number): number => (value - 32) / 1.8;
+
 export const millimetersToInches = (value: number): number => value * MM_TO_IN;
+
+export const inchesToMillimeters = (value: number): number => value / MM_TO_IN;
 
 export const knotsToDisplay = (value: number, unit: 'kt' | 'mph' | 'km/h' | 'm/s'): number => {
     switch (unit) {
@@ -22,6 +26,19 @@ export const knotsToDisplay = (value: number, unit: 'kt' | 'mph' | 'km/h' | 'm/s
             return value * KT_TO_KMH;
         case 'm/s':
             return value * KT_TO_MS;
+        case 'kt':
+            return value;
+    }
+};
+
+export const displayToKnots = (value: number, unit: 'kt' | 'mph' | 'km/h' | 'm/s'): number => {
+    switch (unit) {
+        case 'mph':
+            return value / KT_TO_MPH;
+        case 'km/h':
+            return value / KT_TO_KMH;
+        case 'm/s':
+            return value / KT_TO_MS;
         case 'kt':
             return value;
     }

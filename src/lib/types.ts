@@ -13,6 +13,15 @@ export interface UavLimits {
     cautionMarginPercent: number;
 }
 
+export interface UavProfile extends UavLimits {
+    id: string;
+}
+
+export interface UavProfileState {
+    profiles: UavProfile[];
+    selectedProfileId: string;
+}
+
 export type WindDisplayUnit = 'kt' | 'mph' | 'km/h' | 'm/s';
 export type TempDisplayUnit = 'C' | 'F';
 export type PrecipDisplayUnit = 'mm' | 'in';
