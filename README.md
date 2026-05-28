@@ -30,6 +30,8 @@ This repo includes `.github/workflows/publish-plugin.yml`, following Windy's Git
 
 The workflow runs tests, TypeScript, and the production build, creates `plugin.tar`, uploads it as a workflow artifact, then publishes it to Windy when the `publish` input is enabled.
 
+Windy does not allow publishing the same plugin version twice. Before each publish, bump the version in both `package.json` and `src/pluginConfig.ts`.
+
 ## What it checks
 
 Users can save and switch between local UAV profiles with limits for sustained wind, gust, precipitation, temperature, CAPE, Kp, optional low cloud cover, and caution margin. Click a Windy map location or open the plugin from a map context location to evaluate forecast days as `GO`, `CAUTION`, or `NO-GO`, then click a day to see the available hour-by-hour forecast steps for that day.
