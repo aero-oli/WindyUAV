@@ -20,6 +20,16 @@ npm test
 npm run build
 ```
 
+## Publish
+
+This repo includes `.github/workflows/publish-plugin.yml`, following Windy's GitHub Actions publishing flow.
+
+1. Create a Windy Plugins API key at <https://api.windy.com/keys>.
+2. Add it to the GitHub repository as an Actions secret named `WINDY_API_KEY`.
+3. Run the `publish-plugin` workflow manually from the GitHub Actions tab.
+
+The workflow runs tests, TypeScript, and the production build, creates `plugin.tar`, uploads it as a workflow artifact, then publishes it to Windy when the `publish` input is enabled.
+
 ## What it checks
 
 Users can save local UAV limits for sustained wind, gust, precipitation, temperature, CAPE, Kp, optional low cloud cover, and caution margin. Click a Windy map location or open the plugin from a map context location to evaluate forecast days as `GO`, `CAUTION`, or `NO-GO`, then click a day to see the available hour-by-hour forecast steps for that day.

@@ -2,29 +2,75 @@ name: publish-plugin
 
 on:
     workflow_dispatch:
+        inputs:
+            publish:
+                description: 'Upload the built plugin to Windy'
+                required: true
+                type: boolean
+                default: true
+
+permissions:
+    contents: read
 
 jobs:
     publish-plugin:
         runs-on: ubuntu-latest
         env:
-            WINDY_API_KEY: '${{ secrets.WINDY_API_KEY }}'
+            WINDY_API_KEY: ${{ secrets.WINDY_API_KEY }}
+
         steps:
-            - uses: actions/checkout@v2
-            - name: Build
+            - name: Checkout
+              uses: actions/checkout@v4
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 20
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Test
+              run: npm test
+
+            - name: Type check
+              run: npx tsc --noEmit
+
+            - name: Build plugin
+              run: npm run build
+
+            - name: Validate Windy plugin package
               run: |
-                  npm install
-                  npm run build
+                  test -f dist/plugin.json
+                  test -f dist/plugin.min.js
+                  jq -e '.name == "windy-plugin-uav-forecast"' dist/plugin.json
+                  jq -e '.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")' dist/plugin.json
+
+            - name: Create plugin archive
+              run: |
+                  cd dist
+                  echo "{\"repositoryName\":\"${GITHUB_REPOSITORY}\",\"commitSha\":\"${GITHUB_SHA}\",\"repositoryOwner\":\"${GITHUB_REPOSITORY_OWNER}\"}" > plugin-info.json
+                  jq -s '.[0] * .[1]' plugin.json plugin-info.json > plugin.merged.json
+                  mv plugin.merged.json plugin.json
+                  rm plugin-info.json
+                  tar cf ../plugin.tar .
+
+            - name: Upload plugin archive artifact
+              uses: actions/upload-artifact@v4
+              with:
+                  name: windy-plugin-uav-forecast
+                  path: plugin.tar
+                  if-no-files-found: error
+
             - name: Publish Plugin
+              if: ${{ inputs.publish }}
               run: |
                   if [ -z "$WINDY_API_KEY" ]; then
-                    echo "Secret WINDY_API_KEY is not configured" >&2
+                    echo "Secret WINDY_API_KEY is not configured. Add it under Settings > Secrets and variables > Actions." >&2
                     exit 1
                   fi
-                  cd dist
-                  echo "Creating plugin archive..."
-                  echo "{\"repositoryName\": \"${{ github.repository }}\", \"commitSha\": \"${{ github.sha }}\", \"repositoryOwner\": \"${{ github.repository_owner }}\"}" > /tmp/plugin-info.json
-                  mv plugin.json /tmp
-                  jq -s '.[0] * .[1]' /tmp/plugin.json /tmp/plugin-info.json > plugin.json
-                  tar cf ../plugin.tar .
-                  echo "Publishing plugin..."
-                  curl -s --fail-with-body -XPOST 'https://node.windy.com/plugins/v1.0/upload' -H "x-windy-api-key: ${WINDY_API_KEY}" -F "plugin_archive=@../plugin.tar"
+
+                  curl -s --fail-with-body -XPOST 'https://node.windy.com/plugins/v1.0/upload' \
+                    -H "x-windy-api-key: ${WINDY_API_KEY}" \
+                    -F "plugin_archive=@./plugin.tar"
