@@ -1,11 +1,12 @@
 name: publish-plugin
 
 on:
+    push:
     pull_request:
     workflow_dispatch:
         inputs:
             publish:
-                description: 'Upload the built plugin to Windy'
+                description: 'Publish a newer version from main'
                 required: true
                 type: boolean
                 default: true
@@ -13,12 +14,18 @@ on:
 permissions:
     contents: read
 
+defaults:
+    run:
+        shell: bash
+
 jobs:
-    publish-plugin:
+    build:
         runs-on: ubuntu-latest
         steps:
             - name: Checkout
               uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
 
             - name: Setup Node.js
               uses: actions/setup-node@v4
@@ -46,9 +53,10 @@ jobs:
                   jq -e '.name == "windy-plugin-uav-forecast"' dist/plugin.json
                   jq -e '.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")' dist/plugin.json
                   test "$(jq -r '.version' package.json)" = "$(jq -r '.version' dist/plugin.json)"
+                  test "$(jq -r '.packages[""].version' package-lock.json)" = "$(jq -r '.version' dist/plugin.json)"
 
             - name: Create plugin archive
-              if: ${{ github.event_name == 'workflow_dispatch' }}
+              if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
               run: |
                   cd dist
                   echo "{\"repositoryName\":\"${GITHUB_REPOSITORY}\",\"commitSha\":\"${GITHUB_SHA}\",\"repositoryOwner\":\"${GITHUB_REPOSITORY_OWNER}\"}" > plugin-info.json
@@ -58,23 +66,98 @@ jobs:
                   tar cf ../plugin.tar .
 
             - name: Upload plugin archive artifact
-              if: ${{ github.event_name == 'workflow_dispatch' }}
+              if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
               uses: actions/upload-artifact@v4
               with:
                   name: windy-plugin-uav-forecast
                   path: plugin.tar
                   if-no-files-found: error
 
-            - name: Publish Plugin
-              if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
-              env:
-                  WINDY_API_KEY: ${{ secrets.WINDY_API_KEY }}
+    release:
+        needs: build
+        if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        concurrency:
+            group: windy-plugin-release
+            cancel-in-progress: false
+        steps:
+            - name: Checkout main
+              uses: actions/checkout@v4
+              with:
+                  ref: main
+
+            - name: Download plugin archive
+              uses: actions/download-artifact@v4
+              with:
+                  name: windy-plugin-uav-forecast
+
+            - name: Check for a newer version
+              id: plan
               run: |
-                  if [ -z "$WINDY_API_KEY" ]; then
-                    echo "Secret WINDY_API_KEY is not configured. Add it under Settings > Secrets and variables > Actions." >&2
-                    exit 1
+                  version=$(tar -xOf plugin.tar ./plugin.json | jq -er .version)
+                  release=$(node scripts/windy-install-link.cjs "$version")
+                  needed=$(jq -er '(.newer | tostring)' <<< "$release")
+                  url=$(jq -er .url <<< "$release")
+                  printf 'version=%s\nneeded=%s\nurl=%s\n' "$version" "$needed" "$url" >> "$GITHUB_OUTPUT"
+                  if [ "$needed" = false ]; then
+                      echo "Version $version is already covered by the README install link."
                   fi
 
-                  curl -s --fail-with-body -XPOST 'https://node.windy.com/plugins/v1.0/upload' \
-                    -H "x-windy-api-key: ${WINDY_API_KEY}" \
-                    -F "plugin_archive=@./plugin.tar"
+            - name: Publish and verify plugin
+              if: ${{ steps.plan.outputs.needed == 'true' }}
+              env:
+                  WINDY_API_KEY: ${{ secrets.WINDY_API_KEY }}
+                  INSTALL_URL: ${{ steps.plan.outputs.url }}
+                  PLUGIN_VERSION: ${{ steps.plan.outputs.version }}
+              run: |
+                  manifest_url="${INSTALL_URL%/*}/plugin.json"
+                  manifest="$RUNNER_TEMP/windy-plugin.json"
+                  status=$(curl -sSL --max-time 20 -o "$manifest" -w '%{http_code}' "$manifest_url")
+                  case "$status" in
+                      200)
+                          echo "Version $PLUGIN_VERSION is already hosted. Verifying it before updating the README."
+                          ;;
+                      404)
+                          if [ -z "$WINDY_API_KEY" ]; then
+                              echo "Secret WINDY_API_KEY is not configured." >&2
+                              exit 1
+                          fi
+                          curl -sS --fail-with-body --max-time 60 -XPOST 'https://node.windy.com/plugins/v1.0/upload' \
+                              -H "x-windy-api-key: ${WINDY_API_KEY}" \
+                              -F 'plugin_archive=@./plugin.tar'
+                          curl -fsSL --max-time 20 --retry 5 --retry-delay 2 --retry-all-errors -o "$manifest" "$manifest_url"
+                          ;;
+                      *)
+                          echo "Windy returned HTTP $status for $manifest_url." >&2
+                          exit 1
+                          ;;
+                  esac
+                  package=$(tar -xOf plugin.tar ./plugin.json)
+                  jq -e --argjson package "$package" '.name == $package.name and .version == $package.version and .private == $package.private' "$manifest"
+                  curl -fsSL --max-time 20 --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null "$INSTALL_URL"
+                  echo "Install URL: $INSTALL_URL"
+
+            - name: Update the README install link
+              if: ${{ steps.plan.outputs.needed == 'true' }}
+              env:
+                  PLUGIN_VERSION: ${{ steps.plan.outputs.version }}
+              run: |
+                  git config user.name 'github-actions[bot]'
+                  git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+                  for attempt in 1 2 3; do
+                      git fetch --no-tags --depth=1 origin main
+                      git switch --detach FETCH_HEAD
+                      node scripts/windy-install-link.cjs "$PLUGIN_VERSION" --write
+                      if git diff --quiet -- README.md; then
+                          exit 0
+                      fi
+                      git add -- README.md
+                      git commit -m "Docs: Update Windy install link to $PLUGIN_VERSION" -m 'Point the installation instructions at the verified Windy release.'
+                      if git push origin HEAD:main; then
+                          exit 0
+                      fi
+                  done
+                  echo 'Could not push the README update to main.' >&2
+                  exit 1
