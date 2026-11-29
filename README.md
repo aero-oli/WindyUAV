@@ -1,8 +1,12 @@
-# windy-plugin-uav-forecast
+# UAV Forecast for Windy
 
-Client-side Windy.com plugin for weather-only UAV suitability checks.
+Pick a point on the Windy map and check the forecast against the limits you set for your drone. UAV Forecast shows the next time within your core limits and explains what drives each rating.
 
-The plugin uses the Windy plugin platform only. It does not run a backend, does not ask users for Windy API keys, and fetches point forecasts from inside Windy with `@windy/fetch.getPointForecastData`.
+[Install in Windy](#install-in-windy)
+
+![UAV Forecast beside the Windy map, showing UKV ratings for Birmingham and a precipitation limit breach at 15:00](docs/screenshots/forecast-desktop.jpg)
+
+*UKV forecast for Birmingham, with the next time within core limits shown above the day’s forecast.*
 
 ## Install in Windy
 
@@ -10,6 +14,30 @@ The plugin uses the Windy plugin platform only. It does not run a backend, does 
 2. Choose **Load plugin directly from URL** and paste the [UAV Forecast 0.1.2 plugin URL](https://windy-plugins.com/15788978/windy-plugin-uav-forecast/0.1.2/plugin.min.js).
 3. Select **Install untrusted plugin**.
 4. Open **UAV Forecast** from the Windy menu and pick a point on the map.
+
+## Forecast and profiles
+
+The plugin follows the forecast model selected in Windy. Choose a forecast day and open a time to see wind, gusts, precipitation, temperature and the reason for its rating. Times use the selected point’s time zone. Precipitation is the amount forecast for the interval ending at the displayed time.
+
+Open **Settings** to save a profile for each aircraft. Set its limits and caution margin, then choose the display units you prefer. Switching display units keeps the saved limits intact.
+
+<p>
+  <img src="docs/screenshots/forecast-mobile.png" width="320" alt="Phone-width forecast panel with the 15:00 precipitation breach expanded">
+  <img src="docs/screenshots/profile-settings.png" width="320" alt="Phone-width profile editor with wind, gust, precipitation and temperature limits and display unit controls">
+</p>
+
+## How ratings work
+
+| Rating | What it means |
+| --- | --- |
+| **Within core limits** | The required weather readings are available and within the profile limits. |
+| **Caution** | A reading is near a limit, or the forecast includes showery precipitation. |
+| **Over limit** | At least one known reading exceeds a profile limit. |
+| **Incomplete** | A required reading is unavailable and no known reading exceeds a limit. |
+
+Wind, gusts, precipitation and temperature are required. A low-cloud limit also requires low-cloud data. CAPE and NOAA/SWPC Kp are checked when available, and the panel shows gaps. The current Windy point forecast omits CAPE and aggregate low-cloud cover.
+
+This is a weather check. Check airspace, NOTAMs, permissions and local requirements separately. Surface wind can differ from wind at flight height, and local GNSS reception can vary even when Kp is low.
 
 ## Run locally
 
@@ -38,24 +66,6 @@ This repo includes `.github/workflows/publish-plugin.yml`, following Windy's Git
 3. Run the `publish-plugin` workflow manually from the GitHub Actions tab.
 4. Copy the new install URL from the **Publish Plugin** step and update the link in [Install in Windy](#install-in-windy).
 
-Pull requests run tests, TypeScript and the production build. A manual run also creates and uploads `plugin.tar` and publishes it to Windy when the `publish` input is enabled.
+Pull requests run the tests, Svelte check and production build. A manual run saves `plugin.tar` as a GitHub Actions artifact. Enable **Publish** to upload it to Windy.
 
 Windy requires a higher version for each release. Before publishing, update the version in `package.json`, `package-lock.json` and `src/pluginConfig.ts`.
-
-## What it checks
-
-Pick a Windy map point and select a drone profile. The panel shows the next forecast step within core limits, then the available times for the selected day. Times use the map point’s time zone. Expand a row to see values and the reasons behind its rating. Precipitation is the amount accumulated in the Windy forecast interval ending at the displayed time.
-
-Settings contains profile limits, display units and additional checks. Changing display units leaves stored thresholds and ratings unchanged. Profile edits use the displayed units for that editing session.
-
-Wind, gust, precipitation and temperature are core checks. A missing core value or a configured low-cloud limit with no cloud data gives `Incomplete`. A known breach gives `Over limit` even when other data is missing. CAPE and NOAA/SWPC Kp are additional checks applied when available, with gaps shown in the panel. The current Windy point forecast does not supply CAPE or aggregate low cloud cover.
-
-## Limitations
-
-This is weather suitability only, not legal flight approval. It does not check NOTAMs, airspace, permissions, FRZs, RID, or local rules.
-
-Surface/forecast-level wind may not equal exact wind at UAV operating height.
-
-Kp is a general geomagnetic indicator and not a guarantee of GNSS performance.
-
-The user remains responsible for flight safety and compliance.
