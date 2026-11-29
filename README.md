@@ -4,6 +4,13 @@ Client-side Windy.com plugin for weather-only UAV suitability checks.
 
 The plugin uses the Windy plugin platform only. It does not run a backend, does not ask users for Windy API keys, and fetches point forecasts from inside Windy with `@windy/fetch.getPointForecastData`.
 
+## Install in Windy
+
+1. Sign in to Windy and open [Plugins](https://www.windy.com/plugins).
+2. Choose **Load plugin directly from URL** and paste the [UAV Forecast 0.1.2 plugin URL](https://windy-plugins.com/15788978/windy-plugin-uav-forecast/0.1.2/plugin.min.js).
+3. Select **Install untrusted plugin**.
+4. Open **UAV Forecast** from the Windy menu and pick a point on the map.
+
 ## Run locally
 
 ```bash
@@ -29,10 +36,11 @@ This repo includes `.github/workflows/publish-plugin.yml`, following Windy's Git
 1. Create a Windy Plugins API key at <https://api.windy.com/keys>.
 2. Add it to the GitHub repository as an Actions secret named `WINDY_API_KEY`.
 3. Run the `publish-plugin` workflow manually from the GitHub Actions tab.
+4. Copy the new install URL from the **Publish Plugin** step and update the link in [Install in Windy](#install-in-windy).
 
 Pull requests run tests, TypeScript and the production build. A manual run also creates and uploads `plugin.tar` and publishes it to Windy when the `publish` input is enabled.
 
-Windy does not allow publishing the same plugin version twice. Before each publish, bump the version in both `package.json` and `src/pluginConfig.ts`.
+Windy requires a higher version for each release. Before publishing, update the version in `package.json`, `package-lock.json` and `src/pluginConfig.ts`.
 
 ## What it checks
 
