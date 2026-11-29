@@ -59,6 +59,11 @@ const createDefaultProfile = (): UavProfile => ({
     id: 'default-uav',
 });
 
+const readStoredProfiles = (raw: string): UavProfile[] =>
+    (JSON.parse(raw) as Partial<UavProfile>[] | null)
+        ?.map(profile => ({ ...sanitizeLimits(profile), id: profile.id ?? createProfileId() }))
+        .filter(profile => profile.id.trim().length > 0) ?? [];
+
 const migrateLegacyProfile = (): UavProfile | null => {
     try {
         const raw = localStorage.getItem(LIMITS_STORAGE_KEY);
@@ -76,11 +81,7 @@ const migrateLegacyProfile = (): UavProfile | null => {
 export const loadProfileState = (): UavProfileState => {
     try {
         const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
-        const parsed = raw ? (JSON.parse(raw) as Partial<UavProfile>[]) : null;
-        const profiles =
-            parsed
-                ?.map(profile => ({ ...sanitizeLimits(profile), id: profile.id ?? createProfileId() }))
-                .filter(profile => profile.id.trim().length > 0) ?? [];
+        const profiles = raw ? readStoredProfiles(raw) : [];
 
         const usableProfiles = profiles.length > 0 ? profiles : [migrateLegacyProfile() ?? createDefaultProfile()];
         const selectedProfileId = localStorage.getItem(SELECTED_PROFILE_STORAGE_KEY);
@@ -101,6 +102,82 @@ export const loadProfileState = (): UavProfileState => {
 export const saveProfileState = ({ profiles, selectedProfileId }: UavProfileState): void => {
     localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profiles));
     localStorage.setItem(SELECTED_PROFILE_STORAGE_KEY, selectedProfileId);
+};
+
+export const exportProfiles = (profiles: UavProfile[]): string =>
+    JSON.stringify({ format: 'windyuav-profiles', version: 1, profiles }, null, 2);
+
+const readImportedProfile = (value: unknown): UavProfile => {
+    if (!value || typeof value !== 'object') {
+        throw new Error('The file contains an invalid drone profile.');
+    }
+
+    const profile = value as UavProfile;
+    const cloud = profile.maxLowCloudCoverPercent;
+    if (
+        typeof profile.id !== 'string' || !profile.id.trim() ||
+        typeof profile.profileName !== 'string' || !profile.profileName.trim() ||
+        numericKeys.some(key => !Number.isFinite(profile[key])) ||
+        [profile.maxWindKt, profile.maxGustKt, profile.maxPrecipMm, profile.maxCape, profile.maxKp, profile.cautionMarginPercent]
+            .some(limit => limit < 0) ||
+        profile.maxKp > 9 || profile.cautionMarginPercent > 100 ||
+        profile.minTempC > profile.maxTempC ||
+        (cloud !== undefined && (!Number.isFinite(cloud) || cloud < 0 || cloud > 100))
+    ) {
+        throw new Error('The file contains a drone profile with invalid limits or a missing name or ID.');
+    }
+
+    return {
+        id: profile.id,
+        profileName: profile.profileName,
+        maxWindKt: profile.maxWindKt,
+        maxGustKt: profile.maxGustKt,
+        maxPrecipMm: profile.maxPrecipMm,
+        minTempC: profile.minTempC,
+        maxTempC: profile.maxTempC,
+        maxCape: profile.maxCape,
+        maxKp: profile.maxKp,
+        maxLowCloudCoverPercent: cloud,
+        cautionMarginPercent: profile.cautionMarginPercent,
+    };
+};
+
+const profileContents = (profile: UavProfile): string =>
+    JSON.stringify([profile.profileName, ...numericKeys.map(key => profile[key]), profile.maxLowCloudCoverPercent]);
+
+export const importProfiles = (text: string, currentProfiles: UavProfile[]) => {
+    let data: { format?: unknown; version?: unknown; profiles?: unknown } | null;
+    try {
+        data = JSON.parse(text);
+    } catch {
+        throw new Error('The selected file is not valid JSON.');
+    }
+    if (data?.format !== 'windyuav-profiles' || data.version !== 1 || !Array.isArray(data.profiles)) {
+        throw new Error('Choose a profile file exported by WindyUAV.');
+    }
+
+    const imported = data.profiles.map(readImportedProfile);
+    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+    const stored = raw ? readStoredProfiles(raw) : [];
+    const saved = stored.length > 0 ? stored : currentProfiles;
+    const profiles = [...saved];
+    const ids = new Set(profiles.map(profile => profile.id));
+    const contents = new Set(profiles.map(profileContents));
+
+    for (const profile of imported) {
+        const content = profileContents(profile);
+        if (contents.has(content)) continue;
+
+        let id = profile.id;
+        while (ids.has(id)) id = createProfileId();
+        profiles.push({ ...profile, id });
+        ids.add(id);
+        contents.add(content);
+    }
+
+    const added = profiles.length - saved.length;
+    if (added > 0) localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profiles));
+    return { profiles, added, skipped: imported.length - added };
 };
 
 export const createProfile = (name = 'New UAV profile'): UavProfile => ({

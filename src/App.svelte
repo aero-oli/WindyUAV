@@ -85,6 +85,15 @@
                 <button type="submit" class="primary">Save settings</button>
                 <button type="button" class="secondary" on:click={toggleSettings}>Cancel</button>
             </div>
+
+            <h3>Transfer saved profiles</h3>
+            <div class="actions profile-transfer">
+                <button type="button" class="secondary" on:click={downloadProfiles}>Export profiles</button>
+                <button type="button" class="secondary" on:click={() => importFile.click()}>Import profiles</button>
+                <input type="file" accept=".json,application/json" bind:this={importFile} on:change={readProfileFile} hidden />
+            </div>
+            {#if transferError}<p class="error" role="alert">{transferError}</p>{/if}
+            {#if transferMessage}<p role="status">{transferMessage}</p>{/if}
         </form>
     {:else}
         {#if settingsError}<p class="error" role="alert">{settingsError}</p>{/if}
@@ -169,7 +178,9 @@
     import { fetchKpForecast } from './lib/kp';
     import { inputsToProfile, profileToInputs } from './lib/profile';
     import { evaluateForecast } from './lib/scoring';
-    import { createProfile, loadDisplayUnits, loadProfileState, saveDisplayUnits, saveProfileState } from './lib/storage';
+    import {
+        createProfile, exportProfiles, importProfiles, loadDisplayUnits, loadProfileState, saveDisplayUnits, saveProfileState,
+    } from './lib/storage';
     import { celsiusToFahrenheit, knotsToDisplay, millimetersToInches, roundValue } from './lib/units';
 
     import type { LatLon } from '@windy/interfaces';
@@ -194,6 +205,9 @@
     let inputs = profileToInputs(editingProfile, displayUnits);
     let draftUnits: DisplayUnits = { ...displayUnits };
     let settingsError = '';
+    let transferError = '';
+    let transferMessage = '';
+    let importFile: HTMLInputElement;
 
     let model: ForecastModel = store.get('product');
     let forecast: ForecastResult | null = null;
@@ -279,6 +293,8 @@
 
     const toggleSettings = async () => {
         settingsError = '';
+        transferError = '';
+        transferMessage = '';
         settingsOpen = !settingsOpen;
         if (settingsOpen) {
             creatingProfile = false;
@@ -288,6 +304,39 @@
         } else {
             await tick();
             settingsButton.focus();
+        }
+    };
+
+    const downloadProfiles = () => {
+        const url = URL.createObjectURL(new Blob([exportProfiles(profiles)], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'windyuav-profiles.json';
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    const readProfileFile = async (event: Event) => {
+        const input = event.currentTarget as HTMLInputElement;
+        const file = input.files?.[0];
+        input.value = '';
+        if (!file) return;
+
+        transferError = '';
+        transferMessage = '';
+        try {
+            const result = importProfiles(await file.text(), profiles);
+            profiles = result.profiles;
+            const added = result.added === 1 ? '1 profile' : `${result.added} profiles`;
+            transferMessage = `Imported ${added}.`;
+            if (result.skipped > 0) {
+                const skipped = result.skipped === 1 ? '1 duplicate' : `${result.skipped} duplicates`;
+                transferMessage += ` Skipped ${skipped}.`;
+            }
+        } catch (err) {
+            transferError = err instanceof Error ? err.message : 'Could not import the selected file.';
         }
     };
 
@@ -438,6 +487,7 @@
     .settings { display: grid; gap: 10px; border-top: 1px solid #ffffff30; padding-top: 10px; }
     .settings-heading, .actions { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
     .actions { justify-content: flex-start; }
+    .profile-transfer { flex-wrap: wrap; }
     .advanced > summary { padding: 10px 0; }
     .advanced > p { margin-bottom: 8px; }
     .units { grid-template-columns: repeat(3, minmax(0, 1fr)); }

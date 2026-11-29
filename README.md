@@ -21,6 +21,8 @@ The plugin follows the forecast model selected in Windy. Choose a forecast day a
 
 Open **Settings** to save a profile for each aircraft. Set its limits and caution margin, then choose the display units you prefer. Switching display units keeps the saved limits intact.
 
+To move saved profiles to another device, use **Export profiles** in Settings, then open the JSON file with **Import profiles** on the other device. Import adds profiles alongside the ones already saved and skips identical copies.
+
 <p>
   <img src="docs/screenshots/forecast-mobile.png" width="320" alt="Phone-width forecast panel with the 15:00 precipitation breach expanded">
   <img src="docs/screenshots/profile-settings.png" width="320" alt="Phone-width profile editor with wind, gust, precipitation and temperature limits and display unit controls">
