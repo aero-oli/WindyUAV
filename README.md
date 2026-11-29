@@ -1,19 +1,19 @@
-# UAV Forecast for Windy
+# WindyUAV
 
-Pick a point on the Windy map and check the forecast against the limits you set for your drone. UAV Forecast shows the next time within your core limits and explains what drives each rating.
+Pick a point on the Windy map and check the forecast against the limits you set for your drone. WindyUAV shows the next time within your core limits and explains what drives each rating.
 
 [Install in Windy](#install-in-windy)
 
-![UAV Forecast beside the Windy map, showing UKV ratings for Birmingham and a precipitation limit breach at 15:00](docs/screenshots/forecast-desktop.jpg)
+![WindyUAV beside the Windy map, showing UKV ratings for Birmingham and a precipitation limit breach at 15:00](docs/screenshots/forecast-desktop.jpg)
 
 *UKV forecast for Birmingham, with the next time within core limits shown above the day’s forecast.*
 
 ## Install in Windy
 
 1. Sign in to Windy and open [Plugins](https://www.windy.com/plugins).
-2. Choose **Load plugin directly from URL** and paste the [UAV Forecast 0.1.2 plugin URL](https://windy-plugins.com/15788978/windy-plugin-uav-forecast/0.1.2/plugin.min.js).
+2. Choose **Load plugin directly from URL** and paste the [WindyUAV 0.1.3 plugin URL](https://windy-plugins.com/15788978/windy-plugin-uav-forecast/0.1.3/plugin.min.js).
 3. Select **Install untrusted plugin**.
-4. Open **UAV Forecast** from the Windy menu and pick a point on the map.
+4. Open **WindyUAV** from the Windy menu and pick a point on the map.
 
 ## Forecast and profiles
 
