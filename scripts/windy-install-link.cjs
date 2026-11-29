@@ -19,9 +19,10 @@ const firstDifference = version.split('.').map((part, index) => Number(part) - p
     .find(difference => difference !== 0);
 const newer = (firstDifference ?? 0) > 0;
 const url = `${baseUrl}${version}/plugin.min.js`;
+const previousUrl = `${baseUrl}${previousVersion}/plugin.min.js`;
 
 if (mode === '--write' && newer) {
     fs.writeFileSync('README.md', readme.replace(previousLink, `[WindyUAV ${version} plugin URL](${url})`));
 }
 
-process.stdout.write(JSON.stringify({ newer, url }) + '\n');
+process.stdout.write(JSON.stringify({ newer, url, previousUrl }) + '\n');

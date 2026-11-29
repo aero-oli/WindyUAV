@@ -87,6 +87,7 @@ jobs:
               uses: actions/checkout@v4
               with:
                   ref: main
+                  fetch-depth: 0
 
             - name: Download plugin archive
               uses: actions/download-artifact@v4
@@ -100,7 +101,8 @@ jobs:
                   release=$(node scripts/windy-install-link.cjs "$version")
                   needed=$(jq -er '(.newer | tostring)' <<< "$release")
                   url=$(jq -er .url <<< "$release")
-                  printf 'version=%s\nneeded=%s\nurl=%s\n' "$version" "$needed" "$url" >> "$GITHUB_OUTPUT"
+                  previous_url=$(jq -er .previousUrl <<< "$release")
+                  printf 'version=%s\nneeded=%s\nurl=%s\nprevious_url=%s\n' "$version" "$needed" "$url" "$previous_url" >> "$GITHUB_OUTPUT"
                   if [ "$needed" = false ]; then
                       echo "Version $version is already covered by the README install link."
                   fi
@@ -138,6 +140,48 @@ jobs:
                   jq -e --argjson package "$package" '.name == $package.name and .version == $package.version and .private == $package.private' "$manifest"
                   curl -fsSL --max-time 20 --retry 5 --retry-delay 2 --retry-all-errors -o /dev/null "$INSTALL_URL"
                   echo "Install URL: $INSTALL_URL"
+
+            - name: Create GitHub release
+              if: ${{ steps.plan.outputs.needed == 'true' }}
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  INSTALL_URL: ${{ steps.plan.outputs.url }}
+                  PREVIOUS_INSTALL_URL: ${{ steps.plan.outputs.previous_url }}
+                  PLUGIN_VERSION: ${{ steps.plan.outputs.version }}
+              run: |
+                  tag="v$PLUGIN_VERSION"
+                  commit=$(jq -er '.commitSha | strings | select(test("^[0-9a-f]{40}$"))' "$RUNNER_TEMP/windy-plugin.json")
+                  git cat-file -e "$commit^{commit}"
+
+                  if git show-ref --verify --quiet "refs/tags/$tag"; then
+                      if [ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$commit" ]; then
+                          echo "Tag $tag points to a different commit than the Windy release." >&2
+                          exit 1
+                      fi
+                  fi
+                  if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+                      if [ "$draft" != false ]; then
+                          echo "GitHub release $tag is a draft." >&2
+                          exit 1
+                      fi
+                      echo "GitHub release $tag already exists."
+                      exit 0
+                  fi
+
+                  previous_manifest="${PREVIOUS_INSTALL_URL%/*}/plugin.json"
+                  previous_commit=$(curl -fsSL --max-time 20 --retry 3 "$previous_manifest" | \
+                      jq -er 'select(.name == "windy-plugin-uav-forecast") | .commitSha | strings | select(test("^[0-9a-f]{40}$"))')
+                  git merge-base --is-ancestor "$previous_commit" "$commit"
+
+                  notes="$RUNNER_TEMP/windy-release-notes.md"
+                  {
+                      printf '[Install WindyUAV %s](%s)\n\n## Changes\n\n' "$PLUGIN_VERSION" "$INSTALL_URL"
+                      git log --no-merges --format='- %s (%h)' "$previous_commit..$commit"
+                      printf '\n[Full changelog](%s/%s/compare/%s...%s)\n' \
+                          "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous_commit" "$commit"
+                  } > "$notes"
+                  gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$commit" \
+                      --title "WindyUAV $PLUGIN_VERSION" --notes-file "$notes"
 
             - name: Update the README install link
               if: ${{ steps.plan.outputs.needed == 'true' }}

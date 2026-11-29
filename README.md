@@ -65,6 +65,6 @@ This repo includes `.github/workflows/publish-plugin.yml`, following Windy's Git
 2. Add it to the GitHub repository as an Actions secret named `WINDY_API_KEY`.
 3. Update the version in `package.json`, `package-lock.json` and `src/pluginConfig.ts`, then push the release to `main`.
 
-Every push and pull request runs the tests, Svelte check and production build. A push to `main` publishes versions newer than the version in [Install in Windy](#install-in-windy). After Windy serves the new bundle, the workflow commits the updated install link to `main`.
+Every push and pull request runs the tests, Svelte check and production build. A push to `main` publishes versions newer than the version in [Install in Windy](#install-in-windy). After Windy serves the new bundle, the workflow creates a GitHub release with the install URL and a changelog since the previous Windy release. It then commits the updated install link to `main`.
 
 Windy requires a higher version for each release. You can also run `publish-plugin` manually from GitHub Actions to save `plugin.tar`. Run it on `main` with **Publish** enabled to retry a release or finish updating its link.
