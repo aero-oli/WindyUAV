@@ -1,2 +1,3 @@
-// So far it seems, that we are fine with default configuration.
-export default {};
+import preprocess from 'svelte-preprocess';
+
+export default { preprocess: preprocess() };

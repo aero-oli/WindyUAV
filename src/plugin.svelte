@@ -2,12 +2,14 @@
     {title}
 </div>
 <section class="plugin__content">
-    <div
+    <button
+        type="button"
         class="plugin__title plugin__title--chevron-back"
+        aria-label="Back to Windy menu"
         on:click={() => bcast.emit('rqstOpen', 'menu')}
     >
         {title}
-    </div>
+    </button>
 
     <App bind:selectedLocation />
 </section>
@@ -30,6 +32,7 @@
 
     let marker: L.Marker | null = null;
     let selectedLocation: LatLon | null = null;
+    let locationRequest = 0;
 
     const hideMarker = () => {
         if (marker) {
@@ -39,15 +42,17 @@
     };
 
     const setLocation = ({ lat, lon }: LatLon) => {
+        locationRequest++;
         selectedLocation = { lat, lon };
         setUrl(name, { lat, lon });
 
         hideMarker();
-        marker = new L.Marker({ lat, lng: lon }, { icon: markers.pulsatingIcon, draggable: true }).addTo(
+        const pointMarker = new L.Marker({ lat, lng: lon }, { icon: markers.pulsatingIcon, draggable: true }).addTo(
             map,
         );
-        marker.on('dragend', event => {
-            const { lat: markerLat, lng } = event.target.getLatLng();
+        marker = pointMarker;
+        pointMarker.on('dragend', () => {
+            const { lat: markerLat, lng } = pointMarker.getLatLng();
             setLocation({ lat: markerLat, lon: lng });
         });
     };
@@ -58,13 +63,16 @@
             return;
         }
 
+        const request = ++locationRequest;
         getGPSlocation()
             .then(loc => {
+                if (request !== locationRequest) return;
                 const zoom = Math.max(8, map.getZoom());
                 map.setView([loc.lat, loc.lon], zoom, { animate: true });
                 setLocation(loc);
             })
             .catch(() => {
+                if (request !== locationRequest) return;
                 const center = map.getCenter();
                 setLocation({ lat: center.lat, lon: center.lng });
             });
@@ -75,7 +83,28 @@
     });
 
     onDestroy(() => {
+        locationRequest++;
         singleclick.off(name, setLocation);
         hideMarker();
     });
 </script>
+
+<style>
+    .plugin__content {
+        background: #252a30;
+        color: #f5f6f7;
+    }
+
+    button.plugin__title {
+        appearance: none;
+        background: transparent;
+        border: 0;
+        color: inherit;
+        cursor: pointer;
+    }
+
+    button.plugin__title:focus-visible {
+        outline: 2px solid #83c2ff;
+        outline-offset: 2px;
+    }
+</style>

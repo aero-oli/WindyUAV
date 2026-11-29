@@ -1,4 +1,4 @@
-export type SuitabilityStatus = 'GO' | 'CAUTION' | 'NO-GO';
+export type SuitabilityStatus = 'GO' | 'CAUTION' | 'INCOMPLETE' | 'NO-GO';
 
 export interface UavLimits {
     profileName: string;
@@ -34,26 +34,20 @@ export interface DisplayUnits {
 
 export interface ForecastPoint {
     timestamp: number;
+    intervalHours?: number;
     windKt?: number;
     gustKt?: number;
     precipMm?: number;
     convPrecipMm?: number;
-    precipType?: string;
     tempC?: number;
     cape?: number;
     lowCloudCoverPercent?: number;
-    midCloudCoverPercent?: number;
-    highCloudCoverPercent?: number;
-    relativeHumidityPercent?: number;
-    pressureHpa?: number;
 }
 
 export interface ForecastResult {
-    model: string;
     modelLabel: string;
-    source: string;
+    timeZone: string;
     steps: ForecastPoint[];
-    rawKeys: string[];
 }
 
 export interface KpPoint {
@@ -78,6 +72,5 @@ export interface EvaluatedForecastPoint extends ForecastPoint {
 export interface ForecastDay {
     key: string;
     label: string;
-    status: SuitabilityStatus;
     steps: EvaluatedForecastPoint[];
 }

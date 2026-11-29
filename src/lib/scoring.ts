@@ -1,4 +1,7 @@
+import { celsiusToFahrenheit, knotsToDisplay, millimetersToInches } from './units';
+
 import type {
+    DisplayUnits,
     EvaluatedForecastPoint,
     ForecastPoint,
     KpPoint,
@@ -21,143 +24,98 @@ export const defaultLimits: UavLimits = {
 const statusRank: Record<SuitabilityStatus, number> = {
     GO: 0,
     CAUTION: 1,
-    'NO-GO': 2,
+    INCOMPLETE: 2,
+    'NO-GO': 3,
 };
 
-export const worstStatus = (statuses: SuitabilityStatus[]): SuitabilityStatus =>
-    statuses.reduce<SuitabilityStatus>(
-        (worst, status) => (statusRank[status] > statusRank[worst] ? status : worst),
-        'GO',
-    );
+interface Check {
+    status: SuitabilityStatus;
+    reason?: string;
+}
 
-const format = (value: number, decimals = 1): string => value.toFixed(decimals).replace(/\.0$/, '');
+const format = (value: number, unit: string): string =>
+    [Number(value.toFixed(3)), unit].filter(part => part !== '').join(' ');
 
-const upperLimitStatus = (
+const checkLimit = (
     label: string,
     value: number | undefined,
     limit: number,
-    unit: string,
-    cautionMarginPercent: number,
-): { status: SuitabilityStatus; reasons: string[] } => {
-    if (value === undefined) {
-        return { status: 'GO', reasons: [] };
+    display: (value: number) => string,
+    marginPercent: number,
+    bound: 'max' | 'min' = 'max',
+): Check => {
+    if (value === undefined || !Number.isFinite(value)) {
+        return { status: 'INCOMPLETE', reason: `${label} unavailable` };
     }
 
-    if (value > limit) {
+    const distance = bound === 'max' ? limit - value : value - limit;
+    if (distance < 0) {
+        const comparison = bound === 'max' ? '>' : '<';
         return {
             status: 'NO-GO',
-            reasons: [`${label} ${format(value)} ${unit} > ${format(limit)} ${unit} limit`],
+            reason: `${label} ${display(value)} ${comparison} ${display(limit)} limit`,
         };
     }
 
-    const cautionThreshold = limit * (1 - cautionMarginPercent / 100);
-    if (value >= cautionThreshold) {
+    const margin = Math.abs(limit) * (marginPercent / 100);
+    if (margin > 0 && distance <= margin) {
         return {
             status: 'CAUTION',
-            reasons: [
-                `${label} ${format(value)} ${unit} within ${format(cautionMarginPercent, 0)}% of ${format(
-                    limit,
-                )} ${unit} limit`,
-            ],
+            reason: `${label} ${display(value)} near ${display(limit)} limit`,
         };
     }
 
-    return { status: 'GO', reasons: [] };
-};
-
-const lowerLimitStatus = (
-    label: string,
-    value: number | undefined,
-    limit: number,
-    unit: string,
-    cautionMarginPercent: number,
-): { status: SuitabilityStatus; reasons: string[] } => {
-    if (value === undefined) {
-        return { status: 'GO', reasons: [] };
-    }
-
-    if (value < limit) {
-        return {
-            status: 'NO-GO',
-            reasons: [`${label} ${format(value)} ${unit} < ${format(limit)} ${unit} limit`],
-        };
-    }
-
-    const cautionThreshold = limit + Math.abs(limit || 1) * (cautionMarginPercent / 100);
-    if (value <= cautionThreshold) {
-        return {
-            status: 'CAUTION',
-            reasons: [
-                `${label} ${format(value)} ${unit} within ${format(cautionMarginPercent, 0)}% of ${format(
-                    limit,
-                )} ${unit} lower limit`,
-            ],
-        };
-    }
-
-    return { status: 'GO', reasons: [] };
+    return { status: 'GO' };
 };
 
 export const evaluateForecastPoint = (
     point: ForecastPoint,
     limits: UavLimits,
     kp?: KpPoint,
+    units?: DisplayUnits,
 ): EvaluatedForecastPoint => {
+    const margin = limits.cautionMarginPercent;
+    const windUnit = units?.wind ?? 'kt';
+    const wind = (value: number) => format(knotsToDisplay(value, windUnit), windUnit);
+    const temperature = (value: number) =>
+        units?.temperature === 'F' ? format(celsiusToFahrenheit(value), '°F') : format(value, '°C');
+    const precipitation = (value: number) =>
+        units?.precipitation === 'in' ? format(millimetersToInches(value), 'in') : format(value, 'mm');
     const checks = [
-        upperLimitStatus('wind', point.windKt, limits.maxWindKt, 'kt', limits.cautionMarginPercent),
-        upperLimitStatus('gust', point.gustKt, limits.maxGustKt, 'kt', limits.cautionMarginPercent),
-        upperLimitStatus(
-            'precipitation',
-            point.precipMm,
-            limits.maxPrecipMm,
-            'mm',
-            limits.cautionMarginPercent,
-        ),
-        lowerLimitStatus(
-            'temperature',
-            point.tempC,
-            limits.minTempC,
-            'C',
-            limits.cautionMarginPercent,
-        ),
-        upperLimitStatus(
-            'temperature',
-            point.tempC,
-            limits.maxTempC,
-            'C',
-            limits.cautionMarginPercent,
-        ),
-        upperLimitStatus('CAPE', point.cape, limits.maxCape, 'J/kg', limits.cautionMarginPercent),
-        upperLimitStatus('Kp', kp?.kp, limits.maxKp, '', limits.cautionMarginPercent),
+        checkLimit('Wind', point.windKt, limits.maxWindKt, wind, margin),
+        checkLimit('Gust', point.gustKt, limits.maxGustKt, wind, margin),
+        checkLimit('Precipitation', point.precipMm, limits.maxPrecipMm, precipitation, margin),
+        checkLimit('Temperature', point.tempC, limits.minTempC, temperature, margin, 'min'),
+        checkLimit('Temperature', point.tempC, limits.maxTempC, temperature, margin),
     ];
 
+    if (point.cape !== undefined) {
+        checks.push(checkLimit('CAPE', point.cape, limits.maxCape, value => format(value, 'J/kg'), margin));
+    }
+    if (kp) {
+        checks.push(checkLimit('Kp', kp.kp, limits.maxKp, value => format(value, ''), margin));
+    }
     if (limits.maxLowCloudCoverPercent !== undefined) {
         checks.push(
-            upperLimitStatus(
-                'low cloud cover',
-                point.lowCloudCoverPercent,
-                limits.maxLowCloudCoverPercent,
-                '%',
-                limits.cautionMarginPercent,
-            ),
+            checkLimit('Low cloud cover', point.lowCloudCoverPercent, limits.maxLowCloudCoverPercent, value => format(value, '%'), margin),
         );
     }
 
     if ((point.convPrecipMm ?? 0) > 0) {
         checks.push({
             status: 'CAUTION',
-            reasons: [`convective precipitation present (${format(point.convPrecipMm ?? 0)} mm)`],
+            reason: 'Showery precipitation forecast',
         });
     }
 
-    const reasons = checks.flatMap(check => check.reasons);
-    const status = worstStatus(checks.map(check => check.status));
+    checks.sort((a, b) => statusRank[b.status] - statusRank[a.status]);
+    const reasons = [...new Set(checks.flatMap(check => (check.reason ? [check.reason] : [])))];
 
     return {
         ...point,
         kp,
-        status,
-        reasons: reasons.length > 0 ? reasons : ['All configured weather checks are inside limits'],
+        status: checks[0].status,
+        reasons,
     };
 };
 
@@ -165,8 +123,9 @@ export const evaluateForecast = (
     points: ForecastPoint[],
     limits: UavLimits,
     kpPoints: KpPoint[] = [],
+    units?: DisplayUnits,
 ): EvaluatedForecastPoint[] =>
-    points.map(point => evaluateForecastPoint(point, limits, nearestKpPoint(point.timestamp, kpPoints)));
+    points.map(point => evaluateForecastPoint(point, limits, nearestKpPoint(point.timestamp, kpPoints), units));
 
 export const nearestKpPoint = (timestamp: number, kpPoints: KpPoint[]): KpPoint | undefined => {
     const maxDistanceMs = 3 * 60 * 60 * 1000;

@@ -1,745 +1,443 @@
-<div class="uav-panel">
-    <div class="summary">
+<div class="forecast-panel">
+    <header class="context">
         <div>
-            <div class="eyebrow">Selected point</div>
-            <div class="coords">
-                {selectedLocation ? formatCoord(selectedLocation.lat, selectedLocation.lon) : 'No point selected'}
+            <span class="muted">Map point</span>
+            <strong class="coordinates">
+                {selectedLocation ? formatCoordinates(selectedLocation) : 'No point selected'}
+            </strong>
+        </div>
+        <button type="button" class="secondary" bind:this={settingsButton} aria-expanded={settingsOpen} on:click={toggleSettings}>
+            {settingsOpen ? 'Close settings' : 'Settings'}
+        </button>
+        <label class="profile-picker">
+            Drone profile
+            <select aria-label="Drone profile" value={selectedProfileId} disabled={settingsOpen} on:change={selectProfile}>
+                {#each profiles as profile (profile.id)}
+                    <option value={profile.id}>{profile.profileName}</option>
+                {/each}
+            </select>
+        </label>
+    </header>
+
+    {#if settingsOpen}
+        <form class="settings" novalidate on:submit|preventDefault={saveSettings}>
+            <div class="settings-heading">
+                <h2>{creatingProfile ? 'New profile' : 'Profile settings'}</h2>
+                {#if !creatingProfile}
+                    <button type="button" class="secondary" on:click={startNewProfile}>New profile</button>
+                {/if}
             </div>
-        </div>
-        <div class:go={overallStatus === 'GO'} class:caution={overallStatus === 'CAUTION'} class:nogo={overallStatus === 'NO-GO'} class="status-badge">
-            {overallStatus}
-        </div>
-    </div>
 
-    <div class="meta">
-        <div>{forecast ? forecast.modelLabel : 'Forecast model unavailable'}</div>
-        <div>{forecast ? forecast.source : 'Click the Windy map to load a forecast'}</div>
-        <div>{kp.label}</div>
-    </div>
-
-    {#if loading}
-        <div class="notice">Loading forecast...</div>
-    {:else if error}
-        <div class="notice error" role="alert">{error}</div>
-    {/if}
-
-    <form class="limits" on:submit|preventDefault={saveProfile}>
-        <h2>UAV profile limits</h2>
-        <div class="profile-controls">
             <label>
-                <span>Drone profile</span>
-                <select bind:value={selectedProfileId} on:change={selectProfile}>
-                    {#each profiles as profile}
-                        <option value={profile.id}>{profile.profileName}</option>
+                Profile name
+                <input required bind:value={inputs.name} />
+            </label>
+
+            <div class="fields">
+                <label>Max wind ({displayUnits.wind}) <input type="number" min="0" step="any" required bind:value={inputs.wind} /></label>
+                <label>Max gust ({displayUnits.wind}) <input type="number" min="0" step="any" required bind:value={inputs.gust} /></label>
+                <label>Max precip. ({displayUnits.precipitation} per step) <input type="number" min="0" step="any" required bind:value={inputs.precipitation} /></label>
+                <label>Caution margin (%) <input type="number" min="0" max="100" step="any" required bind:value={inputs.margin} /></label>
+                <label>Min temp. (°{displayUnits.temperature}) <input type="number" step="any" required bind:value={inputs.minTemperature} /></label>
+                <label>Max temp. (°{displayUnits.temperature}) <input type="number" step="any" required bind:value={inputs.maxTemperature} /></label>
+            </div>
+
+            <details class="advanced">
+                <summary>Additional checks</summary>
+                <p class="muted">CAPE and Kp are checked when available. A low-cloud limit requires low-cloud data.</p>
+                <div class="fields">
+                    <label>Max CAPE (J/kg) <input type="number" min="0" step="any" required bind:value={inputs.cape} /></label>
+                    <label>Max Kp <input type="number" min="0" max="9" step="any" required bind:value={inputs.kp} /></label>
+                    <label>Max low cloud (%) <input type="number" min="0" max="100" step="any" placeholder="Optional" bind:value={inputs.lowCloud} /></label>
+                </div>
+            </details>
+
+            <h3>Display units</h3>
+            <p class="muted">Unit changes apply when saved.</p>
+            <div class="fields units">
+                <label>
+                    Wind
+                    <select aria-label="Wind units" bind:value={draftUnits.wind}>
+                        <option value="kt">kt</option>
+                        <option value="mph">mph</option>
+                        <option value="km/h">km/h</option>
+                        <option value="m/s">m/s</option>
+                    </select>
+                </label>
+                <label>
+                    Temperature
+                    <select aria-label="Temperature units" bind:value={draftUnits.temperature}>
+                        <option value="C">°C</option>
+                        <option value="F">°F</option>
+                    </select>
+                </label>
+                <label>
+                    Precipitation
+                    <select aria-label="Precipitation units" bind:value={draftUnits.precipitation}>
+                        <option value="mm">mm</option>
+                        <option value="in">in</option>
+                    </select>
+                </label>
+            </div>
+
+            {#if settingsError}<p class="error" role="alert">{settingsError}</p>{/if}
+            <div class="actions">
+                <button type="submit" class="primary">Save settings</button>
+                <button type="button" class="secondary" on:click={toggleSettings}>Cancel</button>
+            </div>
+        </form>
+    {:else}
+        {#if settingsError}<p class="error" role="alert">{settingsError}</p>{/if}
+
+        <div aria-live="polite" class="forecast-state">
+            {#if !selectedLocation}
+                <p>Pick a point on the Windy map to see its forecast.</p>
+            {:else if loading}
+                <p>Loading forecast…</p>
+            {:else if error}
+                <p class="error">{error}</p>
+                <button type="button" class="secondary" on:click={retryForecast}>Retry forecast</button>
+            {:else if forecast && selectedDay}
+                <div class="forecast-summary">
+                    <h2>Next within core limits</h2>
+                    {#if nextWithinLimits}
+                        <p class="next-time">{formatDay(nextWithinLimits.timestamp, forecast.timeZone)} · {formatTime(nextWithinLimits.timestamp, forecast.timeZone)}</p>
+                    {:else}
+                        <p>No confirmed step within core limits.</p>
+                    {/if}
+                    <p class="muted">{forecast.modelLabel} · {forecast.timeZone.replaceAll('_', ' ')} · Weather only</p>
+                    <p class="muted">
+                        {#if selectedDay.steps.some(step => step.cape === undefined)}CAPE unavailable · {/if}
+                        {kpCoverage(selectedDay.steps, kpLoading)}
+                    </p>
+                </div>
+            {/if}
+        </div>
+
+        {#if forecast && selectedDay}
+            <label class="day-picker">
+                Forecast day
+                <select aria-label="Forecast day" value={selectedDay.key} on:change={selectDay}>
+                    {#each days as day (day.key)}
+                        <option value={day.key}>{day.label}</option>
                     {/each}
                 </select>
             </label>
-            <button type="button" class="secondary-button" on:click={addProfile}>New profile</button>
-        </div>
-        <label>
-            <span>Profile name</span>
-            <input bind:value={limits.profileName} aria-label="Profile name" />
-        </label>
-        <div class="limit-grid">
-            <label><span>Max wind {displayUnits.wind}</span><input type="number" min="0" step="0.1" bind:value={limitInputs.maxWind} /></label>
-            <label><span>Max gust {displayUnits.wind}</span><input type="number" min="0" step="0.1" bind:value={limitInputs.maxGust} /></label>
-            <label><span>Max precip {displayUnits.precipitation}</span><input type="number" min="0" step="0.1" bind:value={limitInputs.maxPrecip} /></label>
-            <label><span>Min temp {displayUnits.temperature}</span><input type="number" step="0.5" bind:value={limitInputs.minTemp} /></label>
-            <label><span>Max temp {displayUnits.temperature}</span><input type="number" step="0.5" bind:value={limitInputs.maxTemp} /></label>
-            <label><span>Max CAPE</span><input type="number" min="0" step="10" bind:value={limitInputs.maxCape} /></label>
-            <label><span>Max Kp</span><input type="number" min="0" max="9" step="0.1" bind:value={limitInputs.maxKp} /></label>
-            <label><span>Caution margin %</span><input type="number" min="0" max="100" step="1" bind:value={limitInputs.cautionMargin} /></label>
-            <label>
-                <span>Max low cloud %</span>
-                <input type="number" min="0" max="100" step="1" bind:value={limitInputs.maxLowCloud} placeholder="optional" />
-            </label>
-        </div>
-        <div class="action-row">
-            <button type="submit" class="save-button">Save profile</button>
-            {#if profileMessage}
-                <span class="save-message" aria-live="polite">{profileMessage}</span>
-            {/if}
-        </div>
-    </form>
 
-    <form class="units" on:submit|preventDefault={saveUnitPreferences}>
-        <h2>Display units</h2>
-        <div class="unit-grid">
-            <label>
-                <span>Wind</span>
-                <select value={displayUnits.wind} on:change={changeWindUnit}>
-                    <option value="kt">kt</option>
-                    <option value="mph">mph</option>
-                    <option value="km/h">km/h</option>
-                    <option value="m/s">m/s</option>
-                </select>
-            </label>
-            <label>
-                <span>Temperature</span>
-                <select value={displayUnits.temperature} on:change={changeTemperatureUnit}>
-                    <option value="C">C</option>
-                    <option value="F">F</option>
-                </select>
-            </label>
-            <label>
-                <span>Precipitation</span>
-                <select value={displayUnits.precipitation} on:change={changePrecipitationUnit}>
-                    <option value="mm">mm</option>
-                    <option value="in">in</option>
-                </select>
-            </label>
-        </div>
-        <div class="action-row">
-            <button type="submit" class="save-button">Save units</button>
-            {#if unitsMessage}
-                <span class="save-message" aria-live="polite">{unitsMessage}</span>
-            {/if}
-        </div>
-    </form>
-
-    <div class="limitations" aria-label="Important limitations">
-        Weather suitability only. Not legal flight approval. Surface forecast wind may not match UAV operating height.
-        Kp is a general geomagnetic indicator, not a GNSS guarantee. Pilot remains responsible for safety and compliance.
-    </div>
-
-    {#if forecast}
-        <div class="keys">Forecast fields: {forecast.rawKeys.join(', ')}</div>
-    {/if}
-
-    <div class="days" aria-label="Forecast days">
-        {#if forecastDays.length === 0 && !loading}
-            <div class="empty">Open the plugin from a map point or click the map to evaluate UAV weather.</div>
-        {/if}
-
-        {#each forecastDays as day}
-            <button
-                type="button"
-                class:selected={day.key === selectedDayKey}
-                class="day-button"
-                on:click={() => (selectedDayKey = day.key)}
-                aria-pressed={day.key === selectedDayKey}
-            >
-                <span>{day.label}</span>
-                <span class:go={day.status === 'GO'} class:caution={day.status === 'CAUTION'} class:nogo={day.status === 'NO-GO'} class="status-pill">
-                    {day.status}
-                </span>
-            </button>
-        {/each}
-    </div>
-
-    {#if selectedDay}
-        <div class="day-detail">
-            <h2>{selectedDay.label} hour by hour</h2>
-            <div class="meta">
-                Showing {selectedDay.steps.length} available Windy forecast step{selectedDay.steps.length === 1 ? '' : 's'} for this day.
+            <div class="steps" aria-label="Forecast times">
+                {#each selectedDay.steps as step (step.timestamp)}
+                    <details class="step">
+                        <summary class="step-summary">
+                            <time datetime={new Date(step.timestamp).toISOString()}>
+                                {formatTime(step.timestamp, forecast.timeZone)}
+                            </time>
+                            <span class="step-copy">
+                                <strong class:go={step.status === 'GO'} class:caution={step.status === 'CAUTION'} class:incomplete={step.status === 'INCOMPLETE'} class:no-go={step.status === 'NO-GO'}>{statusLabels[step.status]}</strong>
+                                <span class="muted">{step.reasons[0] ?? ('Wind ' + formatWind(step.windKt) + ' · Gust ' + formatWind(step.gustKt))}</span>
+                            </span>
+                        </summary>
+                        <dl>
+                            <div><dt>Wind</dt><dd>{formatWind(step.windKt)}</dd></div>
+                            <div><dt>Gust</dt><dd>{formatWind(step.gustKt)}</dd></div>
+                            <div><dt>Precipitation{step.intervalHours ? ' / ' + step.intervalHours + ' h' : ''}</dt><dd>{formatPrecipitation(step.precipMm)}</dd></div>
+                            <div><dt>Temperature</dt><dd>{formatTemperature(step.tempC)}</dd></div>
+                            <div><dt>CAPE</dt><dd>{formatValue(step.cape, 'J/kg')}</dd></div>
+                            <div><dt>Kp</dt><dd>{step.kp ? formatValue(step.kp.kp) + ' (' + step.kp.source + ')' : 'Unavailable'}</dd></div>
+                            {#if activeProfile.maxLowCloudCoverPercent !== undefined}
+                                <div><dt>Low cloud cover</dt><dd>{formatValue(step.lowCloudCoverPercent, '%')}</dd></div>
+                            {/if}
+                        </dl>
+                        {#if step.reasons.length > 1}
+                            <ul>
+                                {#each step.reasons.slice(1) as reason}<li>{reason}</li>{/each}
+                            </ul>
+                        {/if}
+                    </details>
+                {/each}
             </div>
-        </div>
+            <p class="muted footnote">Surface forecast. Wind at flight height may differ.</p>
+        {/if}
     {/if}
-
-    <div class="steps" aria-label="Selected day forecast time steps">
-        {#each selectedDay?.steps ?? [] as step}
-            <article class="step">
-                <div class="step-header">
-                    <time datetime={new Date(step.timestamp).toISOString()}>{formatHour(step.timestamp)}</time>
-                    <span class:go={step.status === 'GO'} class:caution={step.status === 'CAUTION'} class:nogo={step.status === 'NO-GO'} class="status-pill">
-                        {step.status}
-                    </span>
-                </div>
-                <dl>
-                    <div><dt>Wind</dt><dd>{formatWind(step.windKt)}</dd></div>
-                    <div><dt>Gust</dt><dd>{formatWind(step.gustKt)}</dd></div>
-                    <div><dt>Rain</dt><dd>{formatPrecip(step.precipMm)}</dd></div>
-                    <div><dt>Temp</dt><dd>{formatTemp(step.tempC)}</dd></div>
-                    <div><dt>CAPE</dt><dd>{formatMaybe(step.cape, 'J/kg', 0)}</dd></div>
-                    <div><dt>Kp</dt><dd>{step.kp ? `${step.kp.kp.toFixed(1)} (${step.kp.source})` : 'unavailable'}</dd></div>
-                </dl>
-                <div class="reasons">
-                    <div class="why">Why?</div>
-                    <ul>
-                        {#each step.reasons as reason}
-                            <li>{reason}</li>
-                        {/each}
-                    </ul>
-                </div>
-            </article>
-        {/each}
-    </div>
 </div>
 
 <script lang="ts">
-    import { onMount } from 'svelte';
+    import store from '@windy/store';
+    import { onMount, tick } from 'svelte';
 
     import { fetchForecast } from './lib/forecast';
     import { fetchKpForecast } from './lib/kp';
-    import { evaluateForecast, worstStatus } from './lib/scoring';
-    import {
-        createProfile,
-        loadDisplayUnits,
-        loadProfileState,
-        saveDisplayUnits,
-        saveProfileState,
-    } from './lib/storage';
-    import {
-        celsiusToFahrenheit,
-        displayToKnots,
-        fahrenheitToCelsius,
-        inchesToMillimeters,
-        knotsToDisplay,
-        millimetersToInches,
-        roundValue,
-    } from './lib/units';
+    import { inputsToProfile, profileToInputs } from './lib/profile';
+    import { evaluateForecast } from './lib/scoring';
+    import { createProfile, loadDisplayUnits, loadProfileState, saveDisplayUnits, saveProfileState } from './lib/storage';
+    import { celsiusToFahrenheit, knotsToDisplay, millimetersToInches, roundValue } from './lib/units';
 
     import type { LatLon } from '@windy/interfaces';
-    import type {
-        DisplayUnits,
-        EvaluatedForecastPoint,
-        ForecastDay,
-        ForecastResult,
-        KpResult,
-        SuitabilityStatus,
-        UavLimits,
-        UavProfile,
-    } from './lib/types';
-
-    interface LimitInputs {
-        maxWind: number;
-        maxGust: number;
-        maxPrecip: number;
-        minTemp: number;
-        maxTemp: number;
-        maxCape: number;
-        maxKp: number;
-        cautionMargin: number;
-        maxLowCloud: number | '';
-    }
+    import type { ForecastModel } from './lib/forecast';
+    import type { DisplayUnits, EvaluatedForecastPoint, ForecastDay, ForecastResult, KpPoint, SuitabilityStatus } from './lib/types';
 
     export let selectedLocation: LatLon | null = null;
 
-    const initialProfileState = loadProfileState();
+    const statusLabels: Record<SuitabilityStatus, string> = {
+        GO: 'Within core limits',
+        CAUTION: 'Caution',
+        INCOMPLETE: 'Incomplete',
+        'NO-GO': 'Over limit',
+    };
 
-    let profiles: UavProfile[] = initialProfileState.profiles;
-    let selectedProfileId = initialProfileState.selectedProfileId;
-    let limits: UavLimits = cloneLimits(
-        profiles.find(profile => profile.id === selectedProfileId) ?? profiles[0],
-    );
-    let displayUnits: DisplayUnits = loadDisplayUnits();
-    let limitInputs: LimitInputs = limitsToInputs(limits, displayUnits);
+    let { profiles, selectedProfileId } = loadProfileState();
+    let activeProfile = profiles.find(profile => profile.id === selectedProfileId) ?? profiles[0];
+    let displayUnits = loadDisplayUnits();
+    let settingsOpen = false;
+    let creatingProfile = false;
+    let editingProfile = activeProfile;
+    let inputs = profileToInputs(editingProfile, displayUnits);
+    let draftUnits: DisplayUnits = { ...displayUnits };
+    let settingsError = '';
+
+    let model: ForecastModel = store.get('product');
     let forecast: ForecastResult | null = null;
-    let kp: KpResult = { status: 'unavailable', label: 'Kp unavailable', points: [] };
+    let kpPoints: KpPoint[] = [];
+    let kpLoading = true;
     let loading = false;
-    let error: string | null = null;
+    let error = '';
     let requestId = 0;
-    let selectedDayKey: string | null = null;
-    let profileMessage = '';
-    let unitsMessage = '';
-    let messageTimer: ReturnType<typeof setTimeout> | null = null;
+    let selectedDayKey = '';
 
-    $: evaluatedSteps = forecast
-        ? evaluateForecast(forecast.steps, limits, kp.points)
-        : ([] as EvaluatedForecastPoint[]);
-    $: overallStatus =
-        evaluatedSteps.length > 0 ? worstStatus(evaluatedSteps.map(step => step.status)) : 'CAUTION';
-    $: forecastDays = groupStepsByDay(evaluatedSteps);
-    $: if (forecastDays.length > 0 && !forecastDays.some(day => day.key === selectedDayKey)) {
-        selectedDayKey = forecastDays[0].key;
-    }
-    $: selectedDay = forecastDays.find(day => day.key === selectedDayKey) ?? null;
-    $: if (selectedLocation) {
-        void loadForecastForLocation(selectedLocation);
-    }
+    $: activeProfile = profiles.find(profile => profile.id === selectedProfileId) ?? profiles[0];
+    $: evaluatedSteps = forecast ? evaluateForecast(forecast.steps, activeProfile, kpPoints, displayUnits) : [];
+    $: nextWithinLimits = evaluatedSteps.find(step => step.status === 'GO');
+    $: days = forecast ? groupDays(evaluatedSteps, forecast.timeZone) : [];
+    $: selectedDay = days.find(day => day.key === selectedDayKey) ?? days[0];
+    $: if (selectedLocation) void loadForecast(selectedLocation, model);
 
-    const loadForecastForLocation = async (location: LatLon) => {
-        const id = ++requestId;
-        loading = true;
-        error = null;
-
-        try {
-            const [forecastResult, kpResult] = await Promise.all([fetchForecast(location), fetchKpForecast()]);
-            if (id !== requestId) {
-                return;
-            }
-            forecast = forecastResult;
-            kp = kpResult;
-            selectedDayKey = null;
-        } catch (err) {
-            if (id !== requestId) {
-                return;
-            }
-            forecast = null;
-            error = err instanceof Error ? err.message : 'Unable to load Windy forecast data';
-        } finally {
-            if (id === requestId) {
-                loading = false;
-            }
-        }
-    };
-
-    function cloneLimits(profile: UavProfile): UavLimits {
-        const { id: _id, ...profileLimits } = profile;
-        return { ...profileLimits };
-    }
-
-    function limitsToInputs(profileLimits: UavLimits, units: DisplayUnits): LimitInputs {
-        return {
-            maxWind: roundValue(knotsToDisplay(profileLimits.maxWindKt, units.wind)),
-            maxGust: roundValue(knotsToDisplay(profileLimits.maxGustKt, units.wind)),
-            maxPrecip: roundValue(
-                units.precipitation === 'in'
-                    ? millimetersToInches(profileLimits.maxPrecipMm)
-                    : profileLimits.maxPrecipMm,
-                units.precipitation === 'in' ? 2 : 1,
-            ),
-            minTemp: roundValue(
-                units.temperature === 'F'
-                    ? celsiusToFahrenheit(profileLimits.minTempC)
-                    : profileLimits.minTempC,
-            ),
-            maxTemp: roundValue(
-                units.temperature === 'F'
-                    ? celsiusToFahrenheit(profileLimits.maxTempC)
-                    : profileLimits.maxTempC,
-            ),
-            maxCape: profileLimits.maxCape,
-            maxKp: profileLimits.maxKp,
-            cautionMargin: profileLimits.cautionMarginPercent,
-            maxLowCloud: profileLimits.maxLowCloudCoverPercent ?? '',
-        };
-    }
-
-    function inputsToLimits(inputs: LimitInputs, profileName: string, units: DisplayUnits): UavLimits {
-        const maxLowCloud = inputs.maxLowCloud === '' ? undefined : Number(inputs.maxLowCloud);
-
-        return {
-            profileName: profileName.trim() || 'Unnamed UAV profile',
-            maxWindKt: roundValue(displayToKnots(Number(inputs.maxWind), units.wind)),
-            maxGustKt: roundValue(displayToKnots(Number(inputs.maxGust), units.wind)),
-            maxPrecipMm: roundValue(
-                units.precipitation === 'in'
-                    ? inchesToMillimeters(Number(inputs.maxPrecip))
-                    : Number(inputs.maxPrecip),
-                2,
-            ),
-            minTempC: roundValue(
-                units.temperature === 'F'
-                    ? fahrenheitToCelsius(Number(inputs.minTemp))
-                    : Number(inputs.minTemp),
-            ),
-            maxTempC: roundValue(
-                units.temperature === 'F'
-                    ? fahrenheitToCelsius(Number(inputs.maxTemp))
-                    : Number(inputs.maxTemp),
-            ),
-            maxCape: Number(inputs.maxCape),
-            maxKp: Number(inputs.maxKp),
-            maxLowCloudCoverPercent: maxLowCloud,
-            cautionMarginPercent: Number(inputs.cautionMargin),
-        };
-    }
-
-    const persistProfiles = (nextProfiles = profiles, nextSelectedId = selectedProfileId) => {
-        profiles = nextProfiles;
-        selectedProfileId = nextSelectedId;
-        saveProfileState({ profiles, selectedProfileId });
-    };
-
-    const showMessage = (kind: 'profile' | 'units', message: string) => {
-        if (messageTimer) {
-            clearTimeout(messageTimer);
-        }
-
-        if (kind === 'profile') {
-            profileMessage = message;
-        } else {
-            unitsMessage = message;
-        }
-
-        messageTimer = setTimeout(() => {
-            if (kind === 'profile') {
-                profileMessage = '';
-            } else {
-                unitsMessage = '';
-            }
-        }, 2500);
-    };
-
-    const selectProfile = () => {
-        const selectedProfile = profiles.find(profile => profile.id === selectedProfileId);
-        if (!selectedProfile) {
-            return;
-        }
-
-        limits = cloneLimits(selectedProfile);
-        limitInputs = limitsToInputs(limits, displayUnits);
-        saveProfileState({ profiles, selectedProfileId });
-        showMessage('profile', `Loaded ${selectedProfile.profileName}`);
-    };
-
-    const saveProfile = () => {
-        const savedLimits = inputsToLimits(limitInputs, limits.profileName, displayUnits);
-        const nextProfiles = profiles.map(profile =>
-            profile.id === selectedProfileId ? { ...savedLimits, id: profile.id } : profile,
-        );
-
-        persistProfiles(nextProfiles);
-        limits = { ...savedLimits };
-        limitInputs = limitsToInputs(limits, displayUnits);
-        showMessage('profile', `Saved ${savedLimits.profileName}`);
-    };
-
-    const addProfile = () => {
-        const nextProfile = createProfile(`UAV profile ${profiles.length + 1}`);
-        persistProfiles([...profiles, nextProfile], nextProfile.id);
-        limits = cloneLimits(nextProfile);
-        limitInputs = limitsToInputs(limits, displayUnits);
-        showMessage('profile', `Created ${nextProfile.profileName}`);
-    };
-
-    const changeDisplayUnits = (nextUnits: DisplayUnits) => {
-        const currentLimits = inputsToLimits(limitInputs, limits.profileName, displayUnits);
-        displayUnits = nextUnits;
-        limits = currentLimits;
-        limitInputs = limitsToInputs(currentLimits, nextUnits);
-        saveDisplayUnits(displayUnits);
-        showMessage('units', 'Units changed');
-    };
-
-    const changeWindUnit = (event: Event) => {
-        changeDisplayUnits({
-            ...displayUnits,
-            wind: (event.currentTarget as HTMLSelectElement).value as DisplayUnits['wind'],
-        });
-    };
-
-    const changeTemperatureUnit = (event: Event) => {
-        changeDisplayUnits({
-            ...displayUnits,
-            temperature: (event.currentTarget as HTMLSelectElement).value as DisplayUnits['temperature'],
-        });
-    };
-
-    const changePrecipitationUnit = (event: Event) => {
-        changeDisplayUnits({
-            ...displayUnits,
-            precipitation: (event.currentTarget as HTMLSelectElement).value as DisplayUnits['precipitation'],
-        });
-    };
-
-    const saveUnitPreferences = () => {
-        saveDisplayUnits(displayUnits);
-        displayUnits = { ...displayUnits };
-        showMessage('units', 'Units saved');
-    };
-
-    const getDayKey = (timestamp: number): string => {
-        const parts = new Intl.DateTimeFormat('en-CA', {
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-        }).formatToParts(new Date(timestamp));
-        const part = (type: string) => parts.find(item => item.type === type)?.value ?? '';
-        return `${part('year')}-${part('month')}-${part('day')}`;
-    };
-
-    const formatDay = (timestamp: number): string =>
-        new Intl.DateTimeFormat(undefined, {
-            weekday: 'short',
-            day: '2-digit',
-            month: 'short',
-        }).format(new Date(timestamp));
-
-    const groupStepsByDay = (steps: EvaluatedForecastPoint[]): ForecastDay[] => {
-        const byDay = new Map<string, EvaluatedForecastPoint[]>();
-        steps.forEach(step => {
-            const key = getDayKey(step.timestamp);
-            byDay.set(key, [...(byDay.get(key) ?? []), step]);
-        });
-
-        return Array.from(byDay.entries()).map(([key, daySteps]) => ({
-            key,
-            label: formatDay(daySteps[0].timestamp),
-            status: worstStatus(daySteps.map(step => step.status) as SuitabilityStatus[]),
-            steps: daySteps,
-        }));
-    };
-
-    const formatCoord = (lat: number, lon: number): string => `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
-
-    const formatHour = (timestamp: number): string =>
-        new Intl.DateTimeFormat(undefined, {
-            hour: '2-digit',
-            minute: '2-digit',
-        }).format(new Date(timestamp));
-
-    const formatMaybe = (value: number | undefined, unit: string, decimals = 1): string =>
-        value === undefined ? '-' : `${value.toFixed(decimals).replace(/\.0$/, '')} ${unit}`;
-
-    const formatWind = (value: number | undefined): string => {
-        if (value === undefined) {
-            return '-';
-        }
-        const converted = knotsToDisplay(value, displayUnits.wind);
-        return formatMaybe(converted, displayUnits.wind, displayUnits.wind === 'm/s' ? 1 : 0);
-    };
-
-    const formatTemp = (value: number | undefined): string => {
-        if (value === undefined) {
-            return '-';
-        }
-        const converted =
-            displayUnits.temperature === 'F' ? celsiusToFahrenheit(value) : value;
-        return formatMaybe(converted, displayUnits.temperature, 0);
-    };
-
-    const formatPrecip = (value: number | undefined): string => {
-        if (value === undefined) {
-            return '-';
-        }
-        const converted =
-            displayUnits.precipitation === 'in' ? millimetersToInches(value) : value;
-        return formatMaybe(converted, displayUnits.precipitation, displayUnits.precipitation === 'in' ? 2 : 1);
+    const updateModel = (product: ForecastModel) => {
+        model = product;
     };
 
     onMount(() => {
+        store.on('product', updateModel);
+        let mounted = true;
         void fetchKpForecast().then(result => {
-            kp = result;
+            if (mounted) {
+                kpPoints = result.points;
+                kpLoading = false;
+            }
         });
+        return () => {
+            mounted = false;
+            requestId++;
+            store.off('product', updateModel);
+        };
     });
+
+    const loadForecast = async (location: LatLon, product: ForecastModel) => {
+        const id = ++requestId;
+        forecast = null;
+        loading = true;
+        error = '';
+        selectedDayKey = '';
+
+        try {
+            const result = await fetchForecast(location, product);
+            if (id !== requestId) return;
+
+            const steps = result.steps.filter(step => step.timestamp >= Date.now());
+            if (steps.length === 0) throw new Error('No upcoming forecast times.');
+
+            forecast = { ...result, steps };
+        } catch {
+            if (id === requestId) {
+                error = 'Windy forecast unavailable for this point and model.';
+            }
+        } finally {
+            if (id === requestId) loading = false;
+        }
+    };
+
+    const retryForecast = () => {
+        if (selectedLocation) void loadForecast(selectedLocation, model);
+    };
+
+    const selectDay = (event: Event) => {
+        selectedDayKey = (event.currentTarget as HTMLSelectElement).value;
+    };
+
+    const selectProfile = (event: Event) => {
+        const select = event.currentTarget as HTMLSelectElement;
+        try {
+            saveProfileState({ profiles, selectedProfileId: select.value });
+            selectedProfileId = select.value;
+            settingsError = '';
+        } catch {
+            select.value = selectedProfileId;
+            settingsError = 'Could not switch profiles because browser storage is unavailable.';
+        }
+    };
+
+    let settingsButton: HTMLButtonElement;
+
+    const toggleSettings = async () => {
+        settingsError = '';
+        settingsOpen = !settingsOpen;
+        if (settingsOpen) {
+            creatingProfile = false;
+            editingProfile = activeProfile;
+            inputs = profileToInputs(editingProfile, displayUnits);
+            draftUnits = { ...displayUnits };
+        } else {
+            await tick();
+            settingsButton.focus();
+        }
+    };
+
+    const startNewProfile = () => {
+        editingProfile = createProfile('UAV profile ' + (profiles.length + 1));
+        inputs = profileToInputs(editingProfile, displayUnits);
+        creatingProfile = true;
+        settingsError = '';
+    };
+
+    const saveSettings = async () => {
+        let profile;
+        try {
+            profile = inputsToProfile(inputs, editingProfile, displayUnits);
+        } catch (err) {
+            settingsError = err instanceof Error ? err.message : 'Check the profile limits.';
+            return;
+        }
+
+        const updatedProfiles = creatingProfile
+            ? [...profiles, profile]
+            : profiles.map(item => item.id === profile.id ? profile : item);
+
+        try {
+            saveProfileState({ profiles: updatedProfiles, selectedProfileId: profile.id });
+            profiles = updatedProfiles;
+            selectedProfileId = profile.id;
+            creatingProfile = false;
+            editingProfile = profile;
+            saveDisplayUnits(draftUnits);
+            displayUnits = { ...draftUnits };
+        } catch {
+            settingsError = 'Could not save all settings. Check browser storage and try again.';
+            return;
+        }
+
+        await toggleSettings();
+    };
+
+    function formatCoordinates(point: LatLon): string {
+        return point.lat.toFixed(4) + ', ' + point.lon.toFixed(4);
+    }
+
+    function formatDay(timestamp: number, timeZone: string): string {
+        return new Intl.DateTimeFormat(undefined, { timeZone, weekday: 'short', month: 'short', day: 'numeric' })
+            .format(timestamp);
+    }
+
+    function formatTime(timestamp: number, timeZone: string): string {
+        return new Intl.DateTimeFormat(undefined, { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+            .format(timestamp);
+    }
+
+    function groupDays(steps: EvaluatedForecastPoint[], timeZone: string): ForecastDay[] {
+        const formatKey = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+        const byDay = new Map<string, ForecastDay>();
+        for (const step of steps) {
+            const key = formatKey.format(step.timestamp);
+            const day = byDay.get(key);
+            if (day) {
+                day.steps.push(step);
+            } else {
+                byDay.set(key, { key, label: formatDay(step.timestamp, timeZone), steps: [step] });
+            }
+        }
+        return Array.from(byDay.values());
+    }
+
+    function kpCoverage(steps: EvaluatedForecastPoint[], pending: boolean): string {
+        if (pending) return 'Kp loading';
+        const count = steps.filter(step => step.kp).length;
+        if (count === 0) return 'Kp unavailable for this day';
+        return count === steps.length ? 'Kp available' : 'Kp available for some times';
+    }
+
+    function formatValue(value: number | undefined, unit = '', decimals = 1): string {
+        return value === undefined ? 'Unavailable' : [roundValue(value, decimals), unit].filter(part => part !== '').join(' ');
+    }
+
+    $: formatWind = (value: number | undefined) =>
+        formatValue(value === undefined ? undefined : knotsToDisplay(value, displayUnits.wind), displayUnits.wind);
+
+    $: formatTemperature = (value: number | undefined) =>
+        formatValue(value !== undefined && displayUnits.temperature === 'F' ? celsiusToFahrenheit(value) : value, '°' + displayUnits.temperature);
+
+    $: formatPrecipitation = (value: number | undefined) =>
+        formatValue(
+            value !== undefined && displayUnits.precipitation === 'in' ? millimetersToInches(value) : value,
+            displayUnits.precipitation,
+            displayUnits.precipitation === 'in' ? 3 : 2,
+        );
 </script>
 
-<style lang="less">
-    .uav-panel {
-        display: flex;
-        flex-direction: column;
-        gap: 14px;
-        padding-bottom: 24px;
+<style>
+    .forecast-panel { display: grid; gap: 12px; padding-bottom: 18px; font-size: 14px; color: #f5f6f7; }
+    .context { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; }
+    .coordinates { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+    .profile-picker { grid-column: 1 / -1; }
+    .profile-picker, .day-picker { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+    .muted { color: #c5cbd1; font-size: 12px; line-height: 1.4; }
+    .forecast-summary { display: grid; gap: 4px; padding: 10px 0; border-block: 1px solid #ffffff30; }
+    .next-time { font-size: 17px; font-weight: 700; }
+    h2, h3, p { margin: 0; }
+    h2 { font-size: 15px; }
+    h3 { font-size: 14px; }
+    label { display: grid; gap: 4px; font-size: 13px; }
+    button, input, select {
+        box-sizing: border-box;
+        min-height: 42px;
+        border: 1px solid #ffffff40;
+        border-radius: 5px;
+        padding: 6px 9px;
+        font: inherit;
     }
-
-    .summary,
-    .step-header {
-        align-items: center;
-        display: flex;
-        justify-content: space-between;
-        gap: 8px;
-    }
-
-    .eyebrow,
-    dt,
-    .why {
-        color: #9da3aa;
-        font-size: 11px;
-        text-transform: uppercase;
-    }
-
-    .coords {
-        font-size: 16px;
-        font-weight: 700;
-    }
-
-    .status-badge,
-    .status-pill {
-        border-radius: 4px;
-        color: #111;
-        font-weight: 800;
-        letter-spacing: 0;
-        padding: 5px 8px;
-        white-space: nowrap;
-    }
-
-    .status-badge {
-        font-size: 18px;
-    }
-
-    .status-pill {
-        font-size: 12px;
-    }
-
-    .go {
-        background: #5fd17a;
-    }
-
-    .caution {
-        background: #ffd15c;
-    }
-
-    .nogo {
-        background: #ff6b6b;
-    }
-
-    .meta,
-    .limitations,
-    .keys,
-    .notice,
-    .empty {
-        color: #c9ced4;
-        font-size: 12px;
-        line-height: 1.45;
-    }
-
-    .notice,
-    .limitations,
-    .step {
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        border-radius: 6px;
-        padding: 10px;
-    }
-
-    .error {
-        border-color: #ff6b6b;
-        color: #ffd3d3;
-    }
-
-    .limits,
-    .units {
-        border-top: 1px solid rgba(255, 255, 255, 0.14);
-        padding-top: 12px;
-    }
-
-    h2 {
-        font-size: 15px;
-        margin: 0 0 10px;
-    }
-
-    label {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        font-size: 12px;
-    }
-
-    input,
-    select {
-        background: #34383c;
-        border: 1px solid rgba(255, 255, 255, 0.18);
-        border-radius: 4px;
-        color: white;
-        min-width: 0;
-        padding: 7px;
-    }
-
-    option {
-        background: #34383c;
-        color: white;
-    }
-
-    .limit-grid,
-    .unit-grid,
-    dl {
+    input, select { background: #34383c; color: #fff; min-width: 0; width: 100%; }
+    option { background: #34383c; color: #fff; }
+    button { cursor: pointer; font-weight: 700; }
+    .secondary { color: #fff; background: #ffffff12; }
+    .primary { color: #10191f; background: #83c2ff; border-color: transparent; }
+    button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #83c2ff; outline-offset: 2px; }
+    .forecast-state > button { margin-top: 8px; }
+    .error { color: #ffc0ba; }
+    .step { border-top: 1px solid #ffffff26; }
+    summary { cursor: pointer; }
+    .step-summary {
         display: grid;
-        gap: 8px;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .limit-grid,
-    .unit-grid {
-        margin-top: 8px;
-    }
-
-    .unit-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .save-button {
-        background: #4ca3ff;
-        border: 0;
-        border-radius: 4px;
-        color: #07111d;
-        cursor: pointer;
-        font-weight: 800;
-        margin-top: 10px;
-        padding: 8px 10px;
-    }
-
-    .secondary-button {
-        align-self: end;
-        background: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(255, 255, 255, 0.2);
-        border-radius: 4px;
-        color: white;
-        cursor: pointer;
-        font-weight: 700;
-        padding: 8px 10px;
-    }
-
-    .profile-controls,
-    .action-row {
-        align-items: end;
-        display: grid;
-        gap: 8px;
-        grid-template-columns: minmax(0, 1fr) auto;
-        margin-bottom: 8px;
-    }
-
-    .action-row {
+        grid-template-columns: 3.5em minmax(0, 1fr) auto;
         align-items: center;
-        margin: 10px 0 0;
+        gap: 8px;
+        padding: 6px 2px;
+        min-height: 44px;
     }
-
-    .save-message {
-        color: #9ed6ff;
-        font-size: 12px;
-        font-weight: 700;
-    }
-
-    .days,
-    .steps {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-    }
-
-    .day-button {
-        align-items: center;
-        background: rgba(255, 255, 255, 0.06);
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        border-radius: 6px;
-        color: white;
-        cursor: pointer;
-        display: flex;
-        font-weight: 700;
-        justify-content: space-between;
-        padding: 10px;
-        text-align: left;
-    }
-
-    .day-button.selected {
-        border-color: #4ca3ff;
-        box-shadow: inset 3px 0 0 #4ca3ff;
-    }
-
-    time {
-        font-weight: 700;
-    }
-
-    dl {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        margin: 8px 0;
-    }
-
-    dd {
-        margin: 2px 0 0;
-    }
-
-    ul {
-        margin: 4px 0 0;
-        padding-left: 16px;
-    }
-
-    li {
-        line-height: 1.45;
-    }
-
-    @media (max-width: 420px) {
-        dl {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .unit-grid {
-            grid-template-columns: 1fr;
-        }
-
-        .profile-controls,
-        .action-row {
-            grid-template-columns: 1fr;
-        }
-    }
+    .step-summary::-webkit-details-marker { display: none; }
+    .step-summary::after { content: '+'; color: #c5cbd1; padding-inline: 5px; }
+    .step[open] > summary::after { content: '−'; }
+    .step-copy { display: grid; gap: 2px; }
+    time { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .go { color: #a2e6ae; }
+    .caution { color: #ffe095; }
+    .no-go { color: #ffb2aa; }
+    .incomplete { color: #e0e3e7; }
+    dl, .fields { display: grid; gap: 8px 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    dl, ul { margin: 0 0 10px; padding: 0 0 0 8px; }
+    ul { padding-inline-start: 24px; }
+    dt { color: #c5cbd1; font-size: 12px; }
+    dd { margin: 2px 0 0; }
+    .footnote { border-top: 1px solid #ffffff26; padding-top: 8px; }
+    .settings { display: grid; gap: 10px; border-top: 1px solid #ffffff30; padding-top: 10px; }
+    .settings-heading, .actions { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+    .actions { justify-content: flex-start; }
+    .advanced > summary { padding: 10px 0; }
+    .advanced > p { margin-bottom: 8px; }
+    .units { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 </style>

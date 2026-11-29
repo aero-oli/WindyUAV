@@ -12,11 +12,13 @@ npm start
 ```
 
 The development build is served at `https://localhost:9999/plugin.js` by the Windy plugin template tooling.
+Open [Windy developer mode](https://www.windy.com/developer-mode) and load that URL to test inside Windy.
 
 Build and test:
 
 ```bash
 npm test
+npm run check
 npm run build
 ```
 
@@ -28,17 +30,17 @@ This repo includes `.github/workflows/publish-plugin.yml`, following Windy's Git
 2. Add it to the GitHub repository as an Actions secret named `WINDY_API_KEY`.
 3. Run the `publish-plugin` workflow manually from the GitHub Actions tab.
 
-The workflow runs tests, TypeScript, and the production build, creates `plugin.tar`, uploads it as a workflow artifact, then publishes it to Windy when the `publish` input is enabled.
+Pull requests run tests, TypeScript and the production build. A manual run also creates and uploads `plugin.tar` and publishes it to Windy when the `publish` input is enabled.
 
 Windy does not allow publishing the same plugin version twice. Before each publish, bump the version in both `package.json` and `src/pluginConfig.ts`.
 
 ## What it checks
 
-Users can save and switch between local UAV profiles with limits for sustained wind, gust, precipitation, temperature, CAPE, Kp, optional low cloud cover, and caution margin. Click a Windy map location or open the plugin from a map context location to evaluate forecast days as `GO`, `CAUTION`, or `NO-GO`, then click a day to see the available hour-by-hour forecast steps for that day.
+Pick a Windy map point and select a drone profile. The panel shows the next forecast step within core limits, then the available times for the selected day. Times use the map point’s time zone. Expand a row to see values and the reasons behind its rating. Precipitation is the amount accumulated in the Windy forecast interval ending at the displayed time.
 
-Scoring is always done in normalized internal units: wind/gust in knots, precipitation in mm, temperature in C, CAPE in J/kg, and Kp 0-9. Display units can be set separately for wind, temperature, and precipitation; profile limit inputs use the selected display units and are converted back to the internal units when saved.
+Settings contains profile limits, display units and additional checks. Changing display units leaves stored thresholds and ratings unchanged. Profile edits use the displayed units for that editing session.
 
-Kp is fetched client-side from NOAA/SWPC `noaa-planetary-k-index-forecast.json`. That endpoint currently sends `Access-Control-Allow-Origin: *`. If it fails, the plugin shows `Kp unavailable` and scores the weather without Kp.
+Wind, gust, precipitation and temperature are core checks. A missing core value or a configured low-cloud limit with no cloud data gives `Incomplete`. A known breach gives `Over limit` even when other data is missing. CAPE and NOAA/SWPC Kp are additional checks applied when available, with gaps shown in the panel. The current Windy point forecast does not supply CAPE or aggregate low cloud cover.
 
 ## Limitations
 

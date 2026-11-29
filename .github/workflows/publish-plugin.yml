@@ -1,6 +1,7 @@
 name: publish-plugin
 
 on:
+    pull_request:
     workflow_dispatch:
         inputs:
             publish:
@@ -15,9 +16,6 @@ permissions:
 jobs:
     publish-plugin:
         runs-on: ubuntu-latest
-        env:
-            WINDY_API_KEY: ${{ secrets.WINDY_API_KEY }}
-
         steps:
             - name: Checkout
               uses: actions/checkout@v4
@@ -35,7 +33,7 @@ jobs:
               run: npm test
 
             - name: Type check
-              run: npx tsc --noEmit
+              run: npm run check
 
             - name: Build plugin
               run: npm run build
@@ -44,11 +42,13 @@ jobs:
               run: |
                   test -f dist/plugin.json
                   test -f dist/plugin.min.js
+                  test -s dist/screenshot.jpg
                   jq -e '.name == "windy-plugin-uav-forecast"' dist/plugin.json
                   jq -e '.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")' dist/plugin.json
                   test "$(jq -r '.version' package.json)" = "$(jq -r '.version' dist/plugin.json)"
 
             - name: Create plugin archive
+              if: ${{ github.event_name == 'workflow_dispatch' }}
               run: |
                   cd dist
                   echo "{\"repositoryName\":\"${GITHUB_REPOSITORY}\",\"commitSha\":\"${GITHUB_SHA}\",\"repositoryOwner\":\"${GITHUB_REPOSITORY_OWNER}\"}" > plugin-info.json
@@ -58,6 +58,7 @@ jobs:
                   tar cf ../plugin.tar .
 
             - name: Upload plugin archive artifact
+              if: ${{ github.event_name == 'workflow_dispatch' }}
               uses: actions/upload-artifact@v4
               with:
                   name: windy-plugin-uav-forecast
@@ -65,7 +66,9 @@ jobs:
                   if-no-files-found: error
 
             - name: Publish Plugin
-              if: ${{ inputs.publish }}
+              if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+              env:
+                  WINDY_API_KEY: ${{ secrets.WINDY_API_KEY }}
               run: |
                   if [ -z "$WINDY_API_KEY" ]; then
                     echo "Secret WINDY_API_KEY is not configured. Add it under Settings > Secrets and variables > Actions." >&2

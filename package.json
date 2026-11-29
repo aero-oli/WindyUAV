@@ -17,6 +17,7 @@
         "example06": "CONFIG=example06 rollup -w -c",
         "example07": "CONFIG=example07 rollup -w -c",
         "build:all-examples": "for number in 01 02 03 04 05 06; do CONFIG=example$number SERVE=false rollup -c; done",
+        "check": "svelte-check --tsconfig ./tsconfig.json",
         "test": "vitest run"
     },
     "keywords": [
@@ -33,6 +34,7 @@
         "@windycom/plugin-devtools": "^3.0.3"
     },
     "devDependencies": {
+        "svelte-check": "^3.8.6",
         "vitest": "^1.6.1"
     }
 }

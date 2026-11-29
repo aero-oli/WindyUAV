@@ -1,84 +1,79 @@
 import { getPointForecastData } from '@windy/fetch';
-import store from '@windy/store';
 
-import { asFiniteNumber, kelvinToCelsius, metersPerSecondToKnots, pascalToHectopascal, roundValue } from './units';
+import { asFiniteNumber, kelvinToCelsius, metersPerSecondToKnots } from './units';
 
-import type { DataHash, LatLon, WeatherDataPayload } from '@windy/interfaces.d';
+import type { LatLon } from '@windy/interfaces';
 import type { ForecastPoint, ForecastResult } from './types';
 
-type ForecastHash = DataHash & Record<string, unknown>;
-type ForecastModel = Parameters<typeof getPointForecastData>[0];
+export type ForecastModel = Parameters<typeof getPointForecastData>[0];
 
-const pointForecastOptions = {
-    detail: 'true',
+interface WindyPointForecast {
+    data?: Record<string, unknown>;
+    header?: { model?: string };
+    celestial?: { TZname?: string };
+}
+
+const readNumberAt = (data: Record<string, unknown>, key: string, index: number): number | undefined => {
+    const values = data[key];
+    return Array.isArray(values) ? asFiniteNumber(values[index]) : undefined;
 };
 
-const readNumberAt = (data: ForecastHash, key: string, index: number): number | undefined => {
-    const value = data[key];
-    if (!Array.isArray(value)) {
-        return undefined;
+const readTimeZone = (value: string | undefined): string => {
+    try {
+        return new Intl.DateTimeFormat('en', { timeZone: value || 'UTC' }).resolvedOptions().timeZone;
+    } catch {
+        return 'UTC';
+    }
+};
+
+export const normaliseWindyForecast = (payload: unknown, model: ForecastModel): ForecastResult => {
+    const { data, header, celestial } = (payload ?? {}) as WindyPointForecast;
+    if (!data || !Array.isArray(data.ts)) {
+        throw new Error('Windy returned no forecast times.');
     }
 
-    return asFiniteNumber(value[index]);
-};
+    const steps: ForecastPoint[] = [];
+    data.ts.forEach((value, index) => {
+        const timestamp = asFiniteNumber(value);
+        if (timestamp === undefined || !Number.isFinite(new Date(timestamp).getTime())) {
+            return;
+        }
 
-const readStringAt = (data: ForecastHash, key: string, index: number): string | undefined => {
-    const value = data[key];
-    if (!Array.isArray(value)) {
-        return undefined;
-    }
-
-    const item = value[index];
-    return typeof item === 'string' ? item : undefined;
-};
-
-export const normaliseWindyForecast = (payload: WeatherDataPayload<DataHash>): ForecastResult => {
-    const data = payload.data as ForecastHash;
-    const steps: ForecastPoint[] = data.ts.map((timestamp, index) => {
-        const windMs = readNumberAt(data, 'wind', index);
-        const gustMs = readNumberAt(data, 'gust', index);
-        const tempK = readNumberAt(data, 'temp', index);
-        const pressurePa = readNumberAt(data, 'pressure', index);
-
-        return {
+        const wind = readNumberAt(data, 'wind', index);
+        const gust = readNumberAt(data, 'windGust', index);
+        const temperature = readNumberAt(data, 'temperature', index);
+        steps.push({
             timestamp,
-            windKt: windMs === undefined ? undefined : roundValue(metersPerSecondToKnots(windMs)),
-            gustKt: gustMs === undefined ? undefined : roundValue(metersPerSecondToKnots(gustMs)),
-            precipMm: readNumberAt(data, 'mm', index),
-            convPrecipMm: readNumberAt(data, 'convPrecip', index),
-            precipType: readStringAt(data, 'weathercode', index),
-            tempC: tempK === undefined ? undefined : roundValue(kelvinToCelsius(tempK)),
+            windKt: wind === undefined ? undefined : metersPerSecondToKnots(wind),
+            gustKt: gust === undefined ? undefined : metersPerSecondToKnots(gust),
+            tempC: temperature === undefined ? undefined : kelvinToCelsius(temperature),
+            precipMm: readNumberAt(data, 'precipAmount', index),
+            convPrecipMm: readNumberAt(data, 'precipConvectiveAmount', index),
             cape: readNumberAt(data, 'cape', index),
             lowCloudCoverPercent: readNumberAt(data, 'lclouds', index),
-            midCloudCoverPercent: readNumberAt(data, 'mclouds', index),
-            highCloudCoverPercent: readNumberAt(data, 'hclouds', index),
-            relativeHumidityPercent: readNumberAt(data, 'rh', index),
-            pressureHpa:
-                pressurePa === undefined ? undefined : roundValue(pascalToHectopascal(pressurePa), 0),
-        };
+        });
     });
 
-    const model = payload.header.model;
-    const mergedLabel = payload.header.mergedModelName
-        ? ` merged with ${payload.header.mergedModelName}`
-        : '';
+    if (!steps.length) {
+        throw new Error('Windy returned no forecast times.');
+    }
+
+    steps.sort((a, b) => a.timestamp - b.timestamp);
+    steps.forEach((step, index) => {
+        const previous = steps[index - 1];
+        if (previous && step.timestamp > previous.timestamp) {
+            step.intervalHours = (step.timestamp - previous.timestamp) / 3_600_000;
+        }
+    });
 
     return {
-        model,
-        modelLabel: `${model.toUpperCase()}${mergedLabel}`,
-        source: `Windy point forecast, ${payload.header.step}h steps`,
+        modelLabel: (header?.model || model).toUpperCase(),
+        timeZone: readTimeZone(celestial?.TZname),
         steps,
-        rawKeys: Object.keys(data),
     };
 };
 
-export const fetchForecast = async (location: LatLon): Promise<ForecastResult> => {
-    const product = store.get('product') as ForecastModel;
-    const response = await getPointForecastData<DataHash, LatLon & { interpolate: boolean }>(
-        product,
-        { ...location, interpolate: true },
-        pointForecastOptions,
-    );
-
-    return normaliseWindyForecast(response.data);
+export const fetchForecast = async (location: LatLon, model: ForecastModel): Promise<ForecastResult> => {
+    const response = await getPointForecastData(model, { ...location, interpolate: true });
+    return normaliseWindyForecast(response.data, model);
 };

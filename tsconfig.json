@@ -31,6 +31,6 @@
             ],
         }
     },
-    "include": ["src/**/*.ts", "src/**/*.svelte"],
+    "include": ["src/**/*.ts", "src/**/*.svelte", "declarations/**/*.d.ts"],
     "exclude": ["node_modules", "dist", "windy-plugin-template-source"],
 }
