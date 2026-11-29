@@ -105,7 +105,8 @@
                     {:else}
                         <p>No confirmed step within core limits.</p>
                     {/if}
-                    <p class="muted">{forecast.modelLabel} · {forecast.timeZone.replaceAll('_', ' ')} · Weather only</p>
+                    <p>Weather model <strong>{forecast.modelLabel}</strong></p>
+                    <p class="muted">{forecast.timeZone.replaceAll('_', ' ')} · Weather only</p>
                     <p class="muted">
                         {#if selectedDay.steps.some(step => step.cape === undefined)}CAPE unavailable · {/if}
                         {kpCoverage(selectedDay.steps, kpLoading)}
