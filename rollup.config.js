@@ -7,7 +7,6 @@ import rollupSvelte from 'rollup-plugin-svelte';
 import rollupSwc from 'rollup-plugin-swc3';
 
 import { less } from 'svelte-preprocess-less';
-import sveltePreprocess from 'svelte-preprocess';
 
 import { transformCodeToESMPlugin, keyPEM, certificatePEM } from '@windycom/plugin-devtools';
 
@@ -77,15 +76,13 @@ export default {
     plugins: [
         rollupSvelte({
             emitCss: false,
+            // Windy instantiates the default export using the class-based component API.
+            compilerOptions: { compatibility: { componentApi: 4 } },
             preprocess: {
                 style: less({
                     sourceMap: false,
                     math: 'always',
                 }),
-                script: data => {
-                    const preprocessed = sveltePreprocess({ sourceMap: useSourceMaps });
-                    return preprocessed.script(data);
-                },
             },
         }),
         rollupSwc({
