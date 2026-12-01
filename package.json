@@ -45,6 +45,6 @@
     },
     "devDependencies": {
         "svelte-check": "^3.8.6",
-        "vitest": "^1.6.1"
+        "vitest": "^5.1.2"
     }
 }
