@@ -81,13 +81,25 @@
             </div>
 
             {#if settingsError}<p class="error" role="alert">{settingsError}</p>{/if}
-            <div class="actions">
-                <button type="submit" class="primary">Save settings</button>
-                <button type="button" class="secondary" on:click={toggleSettings}>Cancel</button>
-            </div>
+            {#if confirmingDelete}
+                <p>Delete <strong>{editingProfile.profileName}</strong> from this device?</p>
+                <div class="actions">
+                    <button type="button" class="danger" on:click={deleteSelectedProfile}>Confirm deletion</button>
+                    <button type="button" class="secondary" bind:this={keepProfileButton} on:click={() => setDeleteConfirmation(false)}>Keep profile</button>
+                </div>
+            {:else}
+                <div class="actions">
+                    <button type="submit" class="primary">Save settings</button>
+                    <button type="button" class="secondary" on:click={toggleSettings}>Cancel</button>
+                    {#if !creatingProfile}
+                        <button type="button" class="danger" bind:this={deleteProfileButton} on:click={() => setDeleteConfirmation(true)}>Delete profile</button>
+                    {/if}
+                </div>
+            {/if}
+            {#if deletionMessage}<p role="status">{deletionMessage}</p>{/if}
 
             <h3>Transfer saved profiles</h3>
-            <div class="actions profile-transfer">
+            <div class="actions">
                 <button type="button" class="secondary" on:click={downloadProfiles}>Export profiles</button>
                 <button type="button" class="secondary" on:click={() => importFile.click()}>Import profiles</button>
                 <input type="file" accept=".json,application/json" bind:this={importFile} on:change={readProfileFile} hidden />
@@ -179,7 +191,8 @@
     import { inputsToProfile, profileToInputs } from './lib/profile';
     import { evaluateForecast } from './lib/scoring';
     import {
-        createProfile, exportProfiles, importProfiles, loadDisplayUnits, loadProfileState, saveDisplayUnits, saveProfileState,
+        createProfile, deleteProfile, exportProfiles, importProfiles, loadDisplayUnits, loadProfileState, saveDisplayUnits,
+        saveProfileState,
     } from './lib/storage';
     import { celsiusToFahrenheit, knotsToDisplay, millimetersToInches, roundValue } from './lib/units';
 
@@ -205,6 +218,10 @@
     let inputs = profileToInputs(editingProfile, displayUnits);
     let draftUnits: DisplayUnits = { ...displayUnits };
     let settingsError = '';
+    let confirmingDelete = false;
+    let deletionMessage = '';
+    let deleteProfileButton: HTMLButtonElement;
+    let keepProfileButton: HTMLButtonElement;
     let transferError = '';
     let transferMessage = '';
     let importFile: HTMLInputElement;
@@ -293,6 +310,8 @@
 
     const toggleSettings = async () => {
         settingsError = '';
+        confirmingDelete = false;
+        deletionMessage = '';
         transferError = '';
         transferMessage = '';
         settingsOpen = !settingsOpen;
@@ -344,10 +363,39 @@
         editingProfile = createProfile('UAV profile ' + (profiles.length + 1));
         inputs = profileToInputs(editingProfile, displayUnits);
         creatingProfile = true;
+        confirmingDelete = false;
+        deletionMessage = '';
         settingsError = '';
     };
 
+    const setDeleteConfirmation = async (open: boolean) => {
+        confirmingDelete = open;
+        deletionMessage = '';
+        await tick();
+        (open ? keepProfileButton : deleteProfileButton)?.focus();
+    };
+
+    const deleteSelectedProfile = async () => {
+        const name = editingProfile.profileName;
+        try {
+            const state = deleteProfile(editingProfile.id, profiles);
+            profiles = state.profiles;
+            selectedProfileId = state.selectedProfileId;
+            editingProfile = profiles[0];
+            inputs = profileToInputs(editingProfile, displayUnits);
+            confirmingDelete = false;
+            settingsError = '';
+            deletionMessage = `Deleted ${name}.`;
+            await tick();
+            settingsButton.focus();
+        } catch {
+            settingsError = 'Could not delete the profile. Check browser storage and try again.';
+        }
+    };
+
     const saveSettings = async () => {
+        if (confirmingDelete) return;
+
         let profile;
         try {
             profile = inputsToProfile(inputs, editingProfile, displayUnits);
@@ -456,6 +504,7 @@
     button { cursor: pointer; font-weight: 700; }
     .secondary { color: #fff; background: #ffffff12; }
     .primary { color: #10191f; background: #83c2ff; border-color: transparent; }
+    .danger { color: #ffc0ba; background: #ffffff12; }
     button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #83c2ff; outline-offset: 2px; }
     .forecast-state > button { margin-top: 8px; }
     .error { color: #ffc0ba; }
@@ -486,8 +535,7 @@
     .footnote { border-top: 1px solid #ffffff26; padding-top: 8px; }
     .settings { display: grid; gap: 10px; border-top: 1px solid #ffffff30; padding-top: 10px; }
     .settings-heading, .actions { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
-    .actions { justify-content: flex-start; }
-    .profile-transfer { flex-wrap: wrap; }
+    .actions { justify-content: flex-start; flex-wrap: wrap; }
     .advanced > summary { padding: 10px 0; }
     .advanced > p { margin-bottom: 8px; }
     .units { grid-template-columns: repeat(3, minmax(0, 1fr)); }

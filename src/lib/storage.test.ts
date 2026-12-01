@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultLimits } from './scoring';
-import { exportProfiles, importProfiles, loadProfileState, saveProfileState } from './storage';
+import { deleteProfile, exportProfiles, importProfiles, loadProfileState, saveProfileState } from './storage';
 
 const existing = { ...defaultLimits, id: 'saved', profileName: 'Existing drone' };
 const incoming = { ...defaultLimits, id: 'other', profileName: 'Travel drone', maxWindKt: 19.125 };
@@ -16,6 +16,30 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.unstubAllGlobals();
+});
+
+describe('profile deletion', () => {
+    it('deletes only the named ID and selects a remaining saved profile', () => {
+        const another = { ...incoming, id: 'another', profileName: existing.profileName };
+        saveProfileState({ profiles: [existing, incoming, another], selectedProfileId: existing.id });
+
+        const state = deleteProfile(existing.id, [existing]);
+
+        expect(state).toEqual({ profiles: [incoming, another], selectedProfileId: incoming.id });
+        expect(loadProfileState()).toEqual(state);
+    });
+
+    it('replaces the final saved profile with the default', () => {
+        saveProfileState({ profiles: [existing], selectedProfileId: existing.id });
+
+        const state = deleteProfile(existing.id, [existing]);
+
+        expect(state).toEqual({
+            profiles: [{ ...defaultLimits, id: 'default-uav' }],
+            selectedProfileId: 'default-uav',
+        });
+        expect(loadProfileState()).toEqual(state);
+    });
 });
 
 describe('profile transfer', () => {

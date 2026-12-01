@@ -104,6 +104,20 @@ export const saveProfileState = ({ profiles, selectedProfileId }: UavProfileStat
     localStorage.setItem(SELECTED_PROFILE_STORAGE_KEY, selectedProfileId);
 };
 
+const readProfilesForUpdate = (fallback: UavProfile[]): UavProfile[] => {
+    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+    const stored = raw ? readStoredProfiles(raw) : [];
+    return stored.length > 0 ? stored : fallback;
+};
+
+export const deleteProfile = (profileId: string, currentProfiles: UavProfile[]): UavProfileState => {
+    const remaining = readProfilesForUpdate(currentProfiles).filter(profile => profile.id !== profileId);
+    const profiles = remaining.length > 0 ? remaining : [createDefaultProfile()];
+    const state = { profiles, selectedProfileId: profiles[0].id };
+    saveProfileState(state);
+    return state;
+};
+
 export const exportProfiles = (profiles: UavProfile[]): string =>
     JSON.stringify({ format: 'windyuav-profiles', version: 1, profiles }, null, 2);
 
@@ -157,9 +171,7 @@ export const importProfiles = (text: string, currentProfiles: UavProfile[]) => {
     }
 
     const imported = data.profiles.map(readImportedProfile);
-    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
-    const stored = raw ? readStoredProfiles(raw) : [];
-    const saved = stored.length > 0 ? stored : currentProfiles;
+    const saved = readProfilesForUpdate(currentProfiles);
     const profiles = [...saved];
     const ids = new Set(profiles.map(profile => profile.id));
     const contents = new Set(profiles.map(profileContents));

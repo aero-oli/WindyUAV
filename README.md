@@ -23,6 +23,8 @@ Open **Settings** to save a profile for each aircraft. Set its limits and cautio
 
 To move saved profiles to another device, use **Export profiles** in Settings, then open the JSON file with **Import profiles** on the other device. Import adds profiles alongside the ones already saved and skips identical copies.
 
+To remove an old profile, select it in the **Drone profile** dropdown, open **Settings**, then choose **Delete profile** and confirm.
+
 <p>
   <img src="docs/screenshots/forecast-mobile.png" width="320" alt="Phone-width forecast panel with the 15:00 precipitation breach expanded">
   <img src="docs/screenshots/profile-settings.png" width="320" alt="Phone-width profile editor with wind, gust, precipitation and temperature limits and display unit controls">
