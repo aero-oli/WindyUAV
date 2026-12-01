@@ -6,6 +6,8 @@ const config: ExternalPluginConfig = {
     icon: '🚁',
     title: 'WindyUAV',
     description: 'Weather-only UAV flight suitability checks for a selected Windy map point.',
+    homepage: 'https://github.com/aero-oli/WindyUAV#install-in-windy',
+    repository: 'https://github.com/aero-oli/WindyUAV',
     author: 'Oliver',
     desktopUI: 'rhpane',
     mobileUI: 'fullscreen',

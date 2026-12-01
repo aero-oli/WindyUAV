@@ -1,7 +1,7 @@
 {
     "name": "windy-plugin-uav-forecast",
     "version": "0.1.6",
-    "description": "Client-side Windy.com plugin for UAV weather suitability checks.",
+    "description": "Windy.com plugin for drone weather planning with aircraft profiles and forecast ratings.",
     "main": "dist/plugin.min.js",
     "type": "module",
     "private": true,
@@ -22,14 +22,24 @@
     },
     "keywords": [
         "windy",
-        "windy.com",
+        "windy-plugin",
         "uav",
         "drone",
-        "plugins"
+        "weather-forecast",
+        "flight-planning",
+        "svelte",
+        "typescript"
     ],
     "author": "Oliver",
     "license": "ISC",
-    "homepage": "https://docs.windy-plugins.com/",
+    "homepage": "https://github.com/aero-oli/WindyUAV#install-in-windy",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/aero-oli/WindyUAV.git"
+    },
+    "bugs": {
+        "url": "https://github.com/aero-oli/WindyUAV/issues"
+    },
     "dependencies": {
         "@windycom/plugin-devtools": "^3.0.3"
     },
