@@ -45,6 +45,14 @@
     },
     "devDependencies": {
         "svelte-check": "^3.8.6",
-        "vitest": "^1.6.1"
+        "vitest": "^4.1.12"
+    },
+    "overrides": {
+        "@windycom/plugin-devtools": {
+            "@rollup/plugin-terser": "^1.0.2",
+            "@typescript-eslint/typescript-estree": {
+                "minimatch": "^11.0.8"
+            }
+        }
     }
 }
