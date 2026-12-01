@@ -73,7 +73,7 @@ export const normaliseWindyForecast = (payload: unknown, model: ForecastModel): 
     };
 };
 
-export const fetchForecast = async (location: LatLon, model: ForecastModel): Promise<ForecastResult> => {
-    const response = await getPointForecastData(model, { ...location, interpolate: true });
+export const fetchForecast = async (location: LatLon, model: ForecastModel, useCache = true): Promise<ForecastResult> => {
+    const response = await getPointForecastData(model, { ...location, interpolate: true }, undefined, { cache: useCache });
     return normaliseWindyForecast(response.data, model);
 };

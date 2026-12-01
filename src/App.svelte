@@ -117,6 +117,7 @@
                 <p>Loading forecast…</p>
             {:else if error}
                 <p class="error">{error}</p>
+                <p class="muted">Try another weather model in Windy, then reopen WindyUAV.</p>
                 <button type="button" class="secondary" on:click={retryForecast}>Retry forecast</button>
             {:else if forecast && selectedDay}
                 <div class="forecast-summary">
@@ -262,24 +263,30 @@
         };
     });
 
-    const loadForecast = async (location: LatLon, product: ForecastModel) => {
+    const loadForecast = async (location: LatLon, product: ForecastModel, useCache = true) => {
         const id = ++requestId;
+        const modelLabel = product?.toUpperCase() || 'Windy default';
         forecast = null;
         loading = true;
         error = '';
         selectedDayKey = '';
 
         try {
-            const result = await fetchForecast(location, product);
+            const result = await fetchForecast(location, product, useCache);
             if (id !== requestId) return;
 
             const steps = result.steps.filter(step => step.timestamp >= Date.now());
-            if (steps.length === 0) throw new Error('No upcoming forecast times.');
+            if (steps.length === 0) {
+                error = `Windy returned no upcoming forecast times for ${result.modelLabel}.`;
+                return;
+            }
 
             forecast = { ...result, steps };
-        } catch {
+        } catch (cause) {
             if (id === requestId) {
-                error = 'Windy forecast unavailable for this point and model.';
+                const status = cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined;
+                const code = typeof status === 'number' && status >= 100 && status <= 599 ? `, HTTP ${status}` : '';
+                error = `Windy forecast unavailable for this point (${modelLabel}${code}).`;
             }
         } finally {
             if (id === requestId) loading = false;
@@ -287,7 +294,7 @@
     };
 
     const retryForecast = () => {
-        if (selectedLocation) void loadForecast(selectedLocation, model);
+        if (selectedLocation) void loadForecast(selectedLocation, model, false);
     };
 
     const selectDay = (event: Event) => {
