@@ -17,7 +17,9 @@ Pick a point on the Windy map and check the forecast against the limits you set 
 
 ## Forecast and profiles
 
-The plugin follows the forecast model selected in Windy. Choose a forecast day and open a time to see wind, gusts, precipitation, temperature and the reason for its rating. Times use the selected point’s time zone. Precipitation is the amount forecast for the interval ending at the displayed time.
+The plugin follows the weather forecast model selected in Windy. When viewing Radar, Satellite or another layer without a weather forecast model, it keeps the last weather model used while the plugin is open. When opened on one of those layers, it uses Windy’s preferred weather model or ECMWF if no supported preference is available. The forecast panel shows the model used.
+
+Choose a forecast day and open a time to see wind, gusts, precipitation, temperature and the reason for its rating. Times use the selected point’s time zone. Precipitation is the amount forecast for the interval ending at the displayed time.
 
 Open **Settings** to save a profile for each aircraft. Set its limits and caution margin, then choose the display units you prefer. Switching display units keeps the saved limits intact.
 

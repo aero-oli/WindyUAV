@@ -7,6 +7,17 @@ import type { ForecastPoint, ForecastResult } from './types';
 
 export type ForecastModel = Parameters<typeof getPointForecastData>[0];
 
+// Windy’s map product can also be an observation or a non-weather layer.
+const weatherModels: readonly ForecastModel[] = [
+    'ecmwf', 'gfs', 'icon', 'mblue', 'ukv', 'iconEu', 'iconD2', 'czeAladin',
+    'arome', 'aromeAntilles', 'aromeFrance', 'aromeReunion',
+    'namConus', 'namHawaii', 'namAlaska', 'canHrdps', 'hrrrAlaska', 'hrrrConus',
+    'bomAccess', 'bomAccessAd', 'bomAccessBn', 'bomAccessDn', 'bomAccessPh', 'bomAccessSy', 'bomAccessVt', 'jmaMsm',
+];
+
+export const selectForecastModel = (product: unknown, fallback: ForecastModel = 'ecmwf'): ForecastModel =>
+    weatherModels.find(model => model === product) ?? fallback;
+
 interface WindyPointForecast {
     data?: Record<string, unknown>;
     header?: { model?: string };

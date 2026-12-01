@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { fetchForecast, normaliseWindyForecast } from './forecast';
+import { fetchForecast, normaliseWindyForecast, selectForecastModel } from './forecast';
 import { getPointForecastData } from '@windy/fetch';
 
 vi.mock('@windy/fetch', () => ({ getPointForecastData: vi.fn() }));
@@ -21,6 +21,19 @@ const payload = {
 };
 
 describe('Windy point forecast', () => {
+    it('keeps the preferred or last forecast model on observation and other non-weather layers', () => {
+        expect(selectForecastModel('radar')).toBe('ecmwf');
+        expect(selectForecastModel('radar', 'gfs')).toBe('gfs');
+        expect(selectForecastModel('satellite', 'ukv')).toBe('ukv');
+        expect(selectForecastModel('cams')).toBe('ecmwf');
+        expect(selectForecastModel(undefined)).toBe('ecmwf');
+    });
+
+    it('follows a supported model when Windy switches back to a weather layer', () => {
+        expect(selectForecastModel('ukv', 'ecmwf')).toBe('ukv');
+        expect(selectForecastModel('iconEu', 'ukv')).toBe('iconEu');
+    });
+
     it('requests the current forecast without the legacy detail include', async () => {
         const point = { lat: 51.5, lon: -0.125 };
         vi.mocked(getPointForecastData).mockResolvedValue({ data: payload } as never);

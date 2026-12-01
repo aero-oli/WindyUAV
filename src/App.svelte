@@ -187,7 +187,7 @@
     import store from '@windy/store';
     import { onMount, tick } from 'svelte';
 
-    import { fetchForecast } from './lib/forecast';
+    import { fetchForecast, selectForecastModel } from './lib/forecast';
     import { fetchKpForecast } from './lib/kp';
     import { inputsToProfile, profileToInputs } from './lib/profile';
     import { evaluateForecast } from './lib/scoring';
@@ -227,7 +227,7 @@
     let transferMessage = '';
     let importFile: HTMLInputElement;
 
-    let model: ForecastModel = store.get('product');
+    let model = selectForecastModel(store.get('product'), selectForecastModel(store.get('preferredProduct')));
     let forecast: ForecastResult | null = null;
     let kpPoints: KpPoint[] = [];
     let kpLoading = true;
@@ -243,8 +243,8 @@
     $: selectedDay = days.find(day => day.key === selectedDayKey) ?? days[0];
     $: if (selectedLocation) void loadForecast(selectedLocation, model);
 
-    const updateModel = (product: ForecastModel) => {
-        model = product;
+    const updateModel = (product: unknown) => {
+        model = selectForecastModel(product, model);
     };
 
     onMount(() => {
