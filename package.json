@@ -1,6 +1,6 @@
 {
     "name": "windy-plugin-uav-forecast",
-    "version": "0.1.8",
+    "version": "0.1.9",
     "description": "Windy.com plugin for drone weather planning with aircraft profiles and forecast ratings.",
     "main": "dist/plugin.min.js",
     "type": "module",

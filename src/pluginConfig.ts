@@ -2,7 +2,7 @@ import type { ExternalPluginConfig } from '@windy/interfaces';
 
 const config: ExternalPluginConfig = {
     name: 'windy-plugin-uav-forecast',
-    version: '0.1.8',
+    version: '0.1.9',
     icon: '🚁',
     title: 'WindyUAV',
     description: 'Weather-only UAV flight suitability checks for a selected Windy map point.',
