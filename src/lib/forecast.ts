@@ -3,7 +3,7 @@ import { getPointForecastData } from '@windy/fetch';
 import { asFiniteNumber, kelvinToCelsius, metersPerSecondToKnots } from './units';
 
 import type { LatLon } from '@windy/interfaces';
-import type { ForecastPoint, ForecastResult } from './types';
+import type { ForecastInterval, ForecastPoint, ForecastResult } from './types';
 
 export type ForecastModel = Parameters<typeof getPointForecastData>[0];
 
@@ -93,7 +93,9 @@ export const normaliseWindyForecast = (payload: unknown, model: ForecastModel): 
     };
 };
 
-export const fetchForecast = async (location: LatLon, model: ForecastModel, useCache = true): Promise<ForecastResult> => {
-    const response = await getPointForecastData(model, { ...location, interpolate: true }, undefined, { cache: useCache });
+export const fetchForecast = async (
+    location: LatLon, model: ForecastModel, interval: ForecastInterval, useCache = true,
+): Promise<ForecastResult> => {
+    const response = await getPointForecastData(model, { ...location, interpolate: true, step: interval }, undefined, { cache: useCache });
     return normaliseWindyForecast(response.data, model);
 };

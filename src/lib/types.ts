@@ -2,6 +2,7 @@ import type { Daylight } from './daylight';
 
 export type SuitabilityStatus = 'GO' | 'CAUTION' | 'INCOMPLETE' | 'NO-GO';
 export type MapTimeResult = 'shown' | 'height-unavailable' | 'unavailable';
+export type ForecastInterval = 1 | 3;
 
 export interface UavLimits {
     profileName: string;

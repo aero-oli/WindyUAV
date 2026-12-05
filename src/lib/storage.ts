@@ -1,11 +1,12 @@
 import { defaultLimits } from './scoring';
 
-import type { DisplayUnits, UavLimits, UavProfile, UavProfileState } from './types';
+import type { DisplayUnits, ForecastInterval, UavLimits, UavProfile, UavProfileState } from './types';
 
 const LIMITS_STORAGE_KEY = 'windy-plugin-uav-forecast.limits.v1';
 const PROFILE_STORAGE_KEY = 'windy-plugin-uav-forecast.profiles.v2';
 const SELECTED_PROFILE_STORAGE_KEY = 'windy-plugin-uav-forecast.selectedProfile.v2';
 const UNITS_STORAGE_KEY = 'windy-plugin-uav-forecast.units.v1';
+const FORECAST_INTERVAL_STORAGE_KEY = 'windy-plugin-uav-forecast.interval.v1';
 const DEFAULT_PROFILE_ID = 'default-uav';
 
 export const defaultDisplayUnits: DisplayUnits = {
@@ -243,4 +244,23 @@ export const loadDisplayUnits = (): DisplayUnits => {
 
 export const saveDisplayUnits = (units: DisplayUnits): void => {
     localStorage.setItem(UNITS_STORAGE_KEY, JSON.stringify(units));
+};
+
+export const loadForecastInterval = (fallback: ForecastInterval): ForecastInterval => {
+    try {
+        const saved = localStorage.getItem(FORECAST_INTERVAL_STORAGE_KEY);
+        if (saved === '1') return 1;
+        if (saved === '3') return 3;
+    } catch {
+        // The forecast selector also works with storage disabled.
+    }
+    return fallback;
+};
+
+export const saveForecastInterval = (interval: ForecastInterval): void => {
+    try {
+        localStorage.setItem(FORECAST_INTERVAL_STORAGE_KEY, String(interval));
+    } catch {
+        // Keep using the selected interval for this panel session.
+    }
 };

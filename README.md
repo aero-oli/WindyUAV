@@ -23,6 +23,8 @@ Open from a point on the map to check that location, or open from the Windy menu
 
 Select the next forecast window to jump to its first reading. A window groups consecutive forecast samples within limits and explains the next limiting reading, daylight cutoff or data gap when known. A single passing sample is labelled separately. Sunrise and sunset use the selected point and its time zone. Turn on **Daylight only** to limit the window to daylight samples.
 
+Choose **1 h** or **3 h** under **Forecast interval**. The first visit follows Windy’s forecast interval preference. WindyUAV remembers later choices on that device. Windy controls hourly availability, and the panel tells you when it returns a different interval for the selected day.
+
 Open a reading to see the surface wind speed and direction, gusts, temperature and the precipitation amount for the interval ending at that time. Direction indicates where the wind is coming from. Use **Show on map** to set Windy’s timeline to that reading. **Wind at 100 m** opens Windy’s wind layer at 100 metres above model terrain when that level is available for the forecast model. The rain rating compares average rates against your profile limit, which is expressed as an amount over three hours. Enter zero for dry conditions only.
 
 Choose **Edit aircraft limits** beside the profile selector. The starter is labelled **Example profile** until you confirm the limits. You can save a profile for each aircraft, set a caution margin and choose the display units you prefer. Switching display units keeps the saved limits intact.

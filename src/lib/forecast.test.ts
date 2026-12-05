@@ -35,20 +35,22 @@ describe('Windy point forecast', () => {
         expect(selectForecastModel('iconEu', 'ukv')).toBe('iconEu');
     });
 
-    it('requests the current forecast without the legacy detail include', async () => {
+    it.each([1, 3] as const)('requests %i-hour steps without the legacy detail include', async interval => {
         const point = { lat: 51.5, lon: -0.125 };
         vi.mocked(getPointForecastData).mockResolvedValue({ data: payload } as never);
 
-        await expect(fetchForecast(point, 'ecmwf')).resolves.toMatchObject({ modelLabel: 'ECMWF' });
-        expect(getPointForecastData).toHaveBeenCalledWith('ecmwf', { ...point, interpolate: true }, undefined, { cache: true });
+        await expect(fetchForecast(point, 'ecmwf', interval)).resolves.toMatchObject({
+            modelLabel: 'ECMWF', steps: [expect.anything(), expect.objectContaining({ intervalHours: 3 })],
+        });
+        expect(getPointForecastData).toHaveBeenCalledWith('ecmwf', { ...point, interpolate: true, step: interval }, undefined, { cache: true });
     });
 
     it('bypasses Windy’s forecast cache on a manual retry', async () => {
         const point = { lat: 51.5, lon: -0.125 };
         vi.mocked(getPointForecastData).mockResolvedValue({ data: payload } as never);
 
-        await fetchForecast(point, 'ecmwf', false);
-        expect(getPointForecastData).toHaveBeenLastCalledWith('ecmwf', { ...point, interpolate: true }, undefined, { cache: false });
+        await fetchForecast(point, 'ecmwf', 1, false);
+        expect(getPointForecastData).toHaveBeenLastCalledWith('ecmwf', { ...point, interpolate: true, step: 1 }, undefined, { cache: false });
     });
 
     it('reads v3 field names, the selected time zone and preceding precipitation interval', () => {

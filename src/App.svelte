@@ -135,6 +135,17 @@
     {:else}
         {#if settingsError}<p class="error" role="alert">{settingsError}</p>{/if}
 
+        <div class="interval-picker" role="radiogroup" aria-label="Forecast interval">
+            <span aria-hidden="true">Forecast interval</span>
+            {#each forecastIntervals as interval}
+                <label>
+                    <input type="radio" name="windyuav-forecast-interval" value={interval} checked={forecastInterval === interval}
+                        on:change={() => selectForecastInterval(interval)} />
+                    <span>{interval} h</span>
+                </label>
+            {/each}
+        </div>
+
         <div aria-live="polite" class="forecast-state">
             {#if !selectedLocation}
                 <p>Pick a point on the Windy map to see its forecast.</p>
@@ -165,6 +176,7 @@
                     {/if}
                     <p>Weather model <strong>{forecast.modelLabel}</strong></p>
                     <p class="muted">{forecast.timeZone.replaceAll('_', ' ')} · Weather only</p>
+                    {#if intervalNotice}<p class="muted">{intervalNotice}</p>{/if}
                     <p class="muted">
                         {#if selectedDay.steps.some(step => step.cape === undefined)}CAPE unavailable · {/if}
                         {kpCoverage(selectedDay.steps, kpLoading)}
@@ -256,8 +268,8 @@
     import { evaluateForecast, findNextForecastWindow, precipitationLimitHours } from './lib/scoring';
     import { siteLink } from './lib/site';
     import {
-        createProfile, deleteProfile, exportProfiles, importProfiles, isExampleProfile, loadDisplayUnits, loadProfileState, saveDisplayUnits,
-        saveProfileState,
+        createProfile, deleteProfile, exportProfiles, importProfiles, isExampleProfile, loadDisplayUnits, loadForecastInterval,
+        loadProfileState, saveDisplayUnits, saveForecastInterval, saveProfileState,
     } from './lib/storage';
     import { celsiusToFahrenheit, knotsToDisplay, millimetersToInches, roundValue } from './lib/units';
 
@@ -265,7 +277,7 @@
     import type { Daylight } from './lib/daylight';
     import type { ForecastModel } from './lib/forecast';
     import type { ForecastWindowEnd } from './lib/scoring';
-    import type { DisplayUnits, EvaluatedForecastPoint, ForecastDay, ForecastResult, KpPoint, MapTimeResult, SuitabilityStatus } from './lib/types';
+    import type { DisplayUnits, EvaluatedForecastPoint, ForecastDay, ForecastInterval, ForecastResult, KpPoint, MapTimeResult, SuitabilityStatus } from './lib/types';
 
     export let selectedLocation: LatLon | null = null;
     export let placeName: string;
@@ -280,6 +292,7 @@
         'NO-GO': 'Over limit',
     };
     const compassPoints = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+    const forecastIntervals: readonly ForecastInterval[] = [1, 3];
 
     let { profiles, selectedProfileId } = loadProfileState();
     let activeProfile = profiles.find(profile => profile.id === selectedProfileId) ?? profiles[0];
@@ -299,6 +312,7 @@
     let importFile: HTMLInputElement;
 
     let model = selectForecastModel(store.get('product'), selectForecastModel(store.get('preferredProduct')));
+    let forecastInterval = loadForecastInterval(store.get('detail1h') === true ? 1 : 3);
     let forecast: ForecastResult | null = null;
     let kpPoints: KpPoint[] = [];
     let kpLoading = true;
@@ -321,7 +335,8 @@
     $: daylightByTime = new Map(days.flatMap(day => day.steps.map(step => [step.timestamp, day.daylight] as const)));
     $: nextWindow = findNextForecastWindow(evaluatedSteps.filter(step => step.timestamp >= now), daylightOnly ? daylightByTime : undefined);
     $: selectedDay = days.find(day => day.key === selectedDayKey) ?? days[0];
-    $: if (selectedLocation) void loadForecast(selectedLocation, model);
+    $: intervalNotice = selectedDay ? describeForecastInterval(selectedDay.steps, forecastInterval) : '';
+    $: if (selectedLocation) void loadForecast(selectedLocation, model, forecastInterval);
     $: if (selectedLocation) {
         mapTimeFeedback = undefined;
         linkMessage = '';
@@ -350,7 +365,12 @@
         };
     });
 
-    const loadForecast = async (location: LatLon, product: ForecastModel, useCache = true) => {
+    const selectForecastInterval = (interval: ForecastInterval) => {
+        forecastInterval = interval;
+        saveForecastInterval(interval);
+    };
+
+    const loadForecast = async (location: LatLon, product: ForecastModel, interval: ForecastInterval, useCache = true) => {
         const id = ++requestId;
         const modelLabel = product?.toUpperCase() || 'Windy default';
         forecast = null;
@@ -358,7 +378,7 @@
         error = '';
 
         try {
-            const result = await fetchForecast(location, product, useCache);
+            const result = await fetchForecast(location, product, interval, useCache);
             if (id !== requestId) return;
 
             const steps = result.steps.filter(step => step.timestamp >= Date.now());
@@ -380,7 +400,7 @@
     };
 
     const retryForecast = () => {
-        if (selectedLocation) void loadForecast(selectedLocation, model, false);
+        if (selectedLocation) void loadForecast(selectedLocation, model, forecastInterval, false);
     };
 
     const selectDay = (event: Event) => {
@@ -634,6 +654,17 @@
         return count === steps.length ? 'Kp available' : 'Kp available for some times';
     }
 
+    function describeForecastInterval(steps: EvaluatedForecastPoint[], requested: ForecastInterval): string {
+        const spacings = new Set(steps.map((step, index) => index === 0
+            ? step.intervalHours
+            : (step.timestamp - steps[index - 1].timestamp) / 3_600_000));
+        const alternate = requested === 1 ? 3 : 1;
+        if (!spacings.has(alternate)) return '';
+        return spacings.has(requested)
+            ? 'Windy returned a mix of 1-hour and 3-hour samples for this day.'
+            : `Windy returned ${alternate}-hour samples for this day.`;
+    }
+
     function formatValue(value: number | undefined, unit = '', decimals = 1): string {
         return value === undefined ? 'Unavailable' : [roundValue(value, decimals), unit].filter(part => part !== '').join(' ');
     }
@@ -665,6 +696,13 @@
     .context-note, .profile-controls { grid-column: 1 / -1; }
     .site-actions { display: grid; gap: 6px; }
     .profile-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+    .interval-picker { display: flex; align-items: center; gap: 6px; }
+    .interval-picker > span { flex: 1; font-size: 13px; }
+    .interval-picker label { position: relative; display: grid; cursor: pointer; }
+    .interval-picker input { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .interval-picker label span { display: grid; min-width: 50px; min-height: 42px; box-sizing: border-box; place-items: center; border: 1px solid #ffffff40; border-radius: 5px; }
+    .interval-picker input:checked + span { color: #10191f; background: #83c2ff; font-weight: 700; }
+    .interval-picker input:focus-visible + span { outline: 2px solid #83c2ff; outline-offset: 2px; }
     .day-picker { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
     .muted { color: #c5cbd1; font-size: 12px; line-height: 1.4; }
     .forecast-summary { display: grid; gap: 4px; padding: 10px 0; border-block: 1px solid #ffffff30; }

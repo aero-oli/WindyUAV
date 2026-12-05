@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultLimits } from './scoring';
-import { deleteProfile, exportProfiles, importProfiles, isExampleProfile, loadProfileState, saveProfileState } from './storage';
+import {
+    deleteProfile, exportProfiles, importProfiles, isExampleProfile, loadForecastInterval, loadProfileState,
+    saveForecastInterval, saveProfileState,
+} from './storage';
 
 const existing = { ...defaultLimits, id: 'saved', profileName: 'Existing drone' };
 const incoming = { ...defaultLimits, id: 'other', profileName: 'Travel drone', maxWindKt: 19.125 };
@@ -16,6 +19,15 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.unstubAllGlobals();
+});
+
+it('uses the Windy forecast interval until the pilot saves a plugin preference', () => {
+    expect(loadForecastInterval(1)).toBe(1);
+    expect(loadForecastInterval(3)).toBe(3);
+    saveForecastInterval(1);
+    expect(loadForecastInterval(3)).toBe(1);
+    saveForecastInterval(3);
+    expect(loadForecastInterval(1)).toBe(3);
 });
 
 describe('profile deletion', () => {
