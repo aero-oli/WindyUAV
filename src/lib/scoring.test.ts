@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { defaultLimits, evaluateForecast, evaluateForecastPoint } from './scoring';
+import { defaultLimits, evaluateForecast, evaluateForecastPoint, findNextForecastWindow } from './scoring';
+import type { ForecastPoint, KpPoint } from './types';
 
 const step = { timestamp: 1, windKt: 8, gustKt: 10, precipMm: 0, tempC: 12 };
+const hour = 3_600_000;
 
 describe('scoring', () => {
     it('marks hard limit breaches as no-go', () => {
@@ -48,15 +50,43 @@ describe('scoring', () => {
         expect(result.reasons[0]).toBe('Gust 46.3 km/h > 40.744 km/h limit');
     });
 
-    it('checks available CAPE and Kp while preserving an independent core weather rating', () => {
+    it('checks available CAPE and keeps Kp advisory', () => {
         expect(evaluateForecastPoint(step, defaultLimits).status).toBe('GO');
         expect(evaluateForecastPoint({ ...step, cape: 300 }, defaultLimits).status).toBe('NO-GO');
 
-        const results = evaluateForecast([step, { ...step, timestamp: 4 * 3_600_000 }], defaultLimits, [
-            { timestamp: 1, kp: 6, source: 'predicted' },
+        const kp: KpPoint = { timestamp: 0, kp: 6, source: 'predicted' };
+        const result = evaluateForecastPoint(step, defaultLimits, kp);
+        expect(result).toMatchObject({ status: 'GO', reasons: [], kp });
+    });
+
+    it('uses Kp only for the NOAA period containing the forecast time', () => {
+        const kp: KpPoint = { timestamp: 3 * hour, kp: 6, source: 'predicted' };
+        const points = [2, 3, 5, 6].map(h => ({ ...step, timestamp: h * hour }));
+        expect(evaluateForecast(points, defaultLimits, [kp]).map(point => point.kp)).toEqual([
+            undefined, kp, kp, undefined,
         ]);
-        expect(results.map(result => result.status)).toEqual(['NO-GO', 'GO']);
-        expect(results[1].kp).toBeUndefined();
+    });
+
+    it('rates equal average rain consistently across one- and three-hour samples', () => {
+        const points = [
+            { ...step, intervalHours: 1, precipMm: 0.1 },
+            { ...step, intervalHours: 3, precipMm: 0.3 },
+        ];
+        const results = evaluateForecast(points, defaultLimits);
+        expect(results.map(point => point.status)).toEqual(['NO-GO', 'NO-GO']);
+        expect(results.map(point => point.reasons[0])).toEqual(Array(2).fill('Avg. precipitation 0.1 mm/h > 0.0667 mm/h limit'));
+        const atLimit = evaluateForecast(points, { ...defaultLimits, maxPrecipMm: 0.3 });
+        expect(atLimit.map(point => point.status)).toEqual(['CAUTION', 'CAUTION']);
+    });
+
+    it('requires the interval for a positive rain rate but can apply a dry-only limit without it', () => {
+        const rainy = { ...step, precipMm: 0.01 };
+        expect(evaluateForecastPoint(rainy, defaultLimits)).toMatchObject({
+            status: 'INCOMPLETE', reasons: ['Precipitation interval unavailable'],
+        });
+        const dryOnly = { ...defaultLimits, maxPrecipMm: 0 };
+        expect(evaluateForecastPoint(rainy, dryOnly).status).toBe('NO-GO');
+        expect(evaluateForecastPoint({ ...step, convPrecipMm: 0.01 }, dryOnly).status).toBe('NO-GO');
     });
 
     it('requires cloud cover data when the profile has a cloud cover limit', () => {
@@ -71,5 +101,28 @@ describe('scoring', () => {
         expect(evaluateForecastPoint({ ...step, tempC: -10.1 }, {
             ...defaultLimits, minTempC: -30, maxTempC: -10,
         }).status).toBe('CAUTION');
+    });
+});
+
+describe('next forecast window', () => {
+    const atHour = (h: number, overrides: Partial<ForecastPoint> = {}): ForecastPoint => ({
+        ...step, timestamp: h * hour, intervalHours: 1, ...overrides,
+    });
+
+    it('groups consecutive passing samples across midnight and stops at a limit breach', () => {
+        const points = [
+            atHour(22, { gustKt: 30 }), atHour(23), atHour(24), atHour(25, { gustKt: 30 }), atHour(26),
+        ];
+        expect(findNextForecastWindow(evaluateForecast(points, defaultLimits))).toEqual({
+            start: 23 * hour, end: 24 * hour, intervals: new Set([1]),
+        });
+    });
+
+    it('keeps an isolated time separate from passing times beyond a forecast gap', () => {
+        const points = [atHour(12), atHour(15), atHour(16)];
+        expect(findNextForecastWindow(evaluateForecast(points, defaultLimits))).toEqual({
+            start: 12 * hour, end: 12 * hour, intervals: new Set(),
+        });
+        expect(findNextForecastWindow(evaluateForecast([atHour(12, { windKt: undefined })], defaultLimits))).toBeUndefined();
     });
 });

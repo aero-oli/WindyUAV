@@ -4,6 +4,7 @@ export interface UavLimits {
     profileName: string;
     maxWindKt: number;
     maxGustKt: number;
+    /** Maximum precipitation expressed as a three-hour equivalent. */
     maxPrecipMm: number;
     minTempC: number;
     maxTempC: number;
@@ -15,6 +16,7 @@ export interface UavLimits {
 
 export interface UavProfile extends UavLimits {
     id: string;
+    example?: boolean;
 }
 
 export interface UavProfileState {
@@ -36,6 +38,7 @@ export interface ForecastPoint {
     timestamp: number;
     intervalHours?: number;
     windKt?: number;
+    windDirectionDeg?: number;
     gustKt?: number;
     precipMm?: number;
     convPrecipMm?: number;

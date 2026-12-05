@@ -1,6 +1,6 @@
 # WindyUAV
 
-Pick a point on the Windy map and check the forecast against the limits you set for your drone. WindyUAV shows the next time within your core limits and explains what drives each rating.
+Pick a point on the Windy map and check the forecast against the limits you set for your drone. WindyUAV shows the next forecast window within your core limits and explains what drives each rating.
 
 [Install in Windy](#install-in-windy)
 
@@ -19,13 +19,15 @@ Pick a point on the Windy map and check the forecast against the limits you set 
 
 The plugin follows the weather forecast model selected in Windy. When viewing Radar, Satellite or another layer without a weather forecast model, it keeps the last weather model used while the plugin is open. When opened on one of those layers, it uses Windy’s preferred weather model or ECMWF if no supported preference is available. The forecast panel shows the model used.
 
-Choose a forecast day and open a time to see wind, gusts, precipitation, temperature and the reason for its rating. Times use the selected point’s time zone. Precipitation is the amount forecast for the interval ending at the displayed time.
+Open from a point on the map to check that location, or open from the Windy menu to check the map centre. The forecast header shows the selected coordinates and the nearest named place when available. Choose **Change location** to reveal the map on a phone and pick another point. Select the next forecast window to jump to its first reading. A window groups consecutive forecast samples within limits, and a single passing sample is labelled separately. Times use the selected point’s time zone.
 
-Open **Settings** to save a profile for each aircraft. Set its limits and caution margin, then choose the display units you prefer. Switching display units keeps the saved limits intact.
+Open a reading to see the surface wind speed and direction, gusts, temperature and the precipitation amount for the interval ending at that time. Direction indicates where the wind is coming from. Use **Show on map** to set Windy’s forecast timeline to that reading. The rain rating compares average rates against your profile limit, which is expressed as an amount over three hours. Existing values keep their three-hour meaning. Enter zero for dry conditions only.
 
-To move saved profiles to another device, use **Export profiles** in Settings, then open the JSON file with **Import profiles** on the other device. Import adds profiles alongside the ones already saved and skips identical copies.
+Choose **Edit aircraft limits** beside the profile selector. The starter is labelled **Example profile** until you confirm the limits. You can save a profile for each aircraft, set a caution margin and choose the display units you prefer. Switching display units keeps the saved limits intact.
 
-To remove an old profile, select it in the **Drone profile** dropdown, open **Settings**, then choose **Delete profile** and confirm.
+To move saved profiles to another device, use **Export profiles** in the aircraft limits editor, then open the JSON file with **Import profiles** on the other device. Import adds profiles alongside the ones already saved and skips identical copies.
+
+To remove a profile, select it in the **Drone profile** dropdown, open **Edit aircraft limits**, then choose **Delete profile** and confirm.
 
 <p>
   <img src="docs/screenshots/forecast-mobile.png" width="320" alt="Phone-width forecast panel with the 15:00 precipitation breach expanded">
@@ -41,7 +43,7 @@ To remove an old profile, select it in the **Drone profile** dropdown, open **Se
 | **Over limit** | At least one known reading exceeds a profile limit. |
 | **Incomplete** | A required reading is unavailable and no known reading exceeds a limit. |
 
-Wind, gusts, precipitation and temperature are required. A low-cloud limit also requires low-cloud data. CAPE and NOAA/SWPC Kp are checked when available, and the panel shows gaps. The current Windy point forecast omits CAPE and aggregate low-cloud cover.
+Wind, gusts, precipitation and temperature are required. A low-cloud limit also requires low-cloud data. CAPE is checked when available. NOAA/SWPC Kp uses the matching three-hour period and is shown as an advisory against your profile threshold. The current Windy point forecast omits CAPE and aggregate low-cloud cover.
 
 This is a weather check. Check airspace, NOTAMs, permissions and local requirements separately. Surface wind can differ from wind at flight height, and local GNSS reception can vary even when Kp is low.
 

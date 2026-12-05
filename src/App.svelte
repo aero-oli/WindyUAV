@@ -1,32 +1,47 @@
 <div class="forecast-panel">
     <header class="context">
-        <div>
-            <span class="muted">Map point</span>
-            <strong class="coordinates">
-                {selectedLocation ? formatCoordinates(selectedLocation) : 'No point selected'}
-            </strong>
+        <div aria-live="polite">
+            {#if selectedLocation && placeName}
+                <strong class="place-name">{placeName}</strong>
+                <span class="muted coordinates">{formatCoordinates(selectedLocation)}</span>
+            {:else}
+                <span class="muted">Map point</span>
+                <strong class="coordinates">{selectedLocation ? formatCoordinates(selectedLocation) : 'No point selected'}</strong>
+            {/if}
         </div>
-        <button type="button" class="secondary" bind:this={settingsButton} aria-expanded={settingsOpen} on:click={toggleSettings}>
-            {settingsOpen ? 'Close settings' : 'Settings'}
+        <button type="button" class="secondary" aria-expanded={choosingLocation} on:click={toggleLocationPicker}>
+            {choosingLocation ? 'Cancel location change' : 'Change location'}
         </button>
-        <label class="profile-picker">
-            Drone profile
-            <select aria-label="Drone profile" value={selectedProfileId} disabled={settingsOpen} on:change={selectProfile}>
-                {#each profiles as profile (profile.id)}
-                    <option value={profile.id}>{profile.profileName}</option>
-                {/each}
-            </select>
-        </label>
+        {#if choosingLocation}<p class="muted context-note" role="status">Choose a point on the map.</p>{/if}
+        <div class="profile-controls">
+            <label class="profile-picker">
+                Drone profile
+                <select aria-label="Drone profile" value={selectedProfileId} disabled={settingsOpen} on:change={selectProfile}>
+                    {#each profiles as profile (profile.id)}
+                        <option value={profile.id}>{isExampleProfile(profile) ? 'Example profile' : profile.profileName}</option>
+                    {/each}
+                </select>
+            </label>
+            <button type="button" class="secondary" bind:this={settingsButton} aria-expanded={settingsOpen} on:click={toggleSettings}>
+                {settingsOpen ? 'Close settings' : 'Edit aircraft limits'}
+            </button>
+        </div>
+        {#if isExampleProfile(activeProfile) && !settingsOpen}
+            <p class="muted context-note">Review the example limits for your aircraft.</p>
+        {/if}
     </header>
 
     {#if settingsOpen}
         <form class="settings" novalidate on:submit|preventDefault={saveSettings}>
             <div class="settings-heading">
-                <h2>{creatingProfile ? 'New profile' : 'Profile settings'}</h2>
+                <h2>{creatingProfile ? 'New profile' : 'Aircraft limits'}</h2>
                 {#if !creatingProfile}
                     <button type="button" class="secondary" on:click={startNewProfile}>New profile</button>
                 {/if}
             </div>
+            {#if isExampleProfile(editingProfile)}
+                <p class="muted">Review these example limits against your aircraft’s limits before confirming.</p>
+            {/if}
 
             <label>
                 Profile name
@@ -36,18 +51,19 @@
             <div class="fields">
                 <label>Max wind ({displayUnits.wind}) <input type="number" min="0" step="any" required bind:value={inputs.wind} /></label>
                 <label>Max gust ({displayUnits.wind}) <input type="number" min="0" step="any" required bind:value={inputs.gust} /></label>
-                <label>Max precip. ({displayUnits.precipitation} per step) <input type="number" min="0" step="any" required bind:value={inputs.precipitation} /></label>
+                <label>Max precip. ({displayUnits.precipitation} / {precipitationLimitHours} h) <input type="number" min="0" step="any" required bind:value={inputs.precipitation} /></label>
                 <label>Caution margin (%) <input type="number" min="0" max="100" step="any" required bind:value={inputs.margin} /></label>
                 <label>Min temp. (°{displayUnits.temperature}) <input type="number" step="any" required bind:value={inputs.minTemperature} /></label>
                 <label>Max temp. (°{displayUnits.temperature}) <input type="number" step="any" required bind:value={inputs.maxTemperature} /></label>
             </div>
+            <p class="muted">Rain is compared by average rate. Set the precipitation limit to 0 for dry conditions only.</p>
 
             <details class="advanced">
                 <summary>Additional checks</summary>
-                <p class="muted">CAPE and Kp are checked when available. A low-cloud limit requires low-cloud data.</p>
+                <p class="muted">Kp is advisory. CAPE is checked when available. A low-cloud limit requires low-cloud data.</p>
                 <div class="fields">
                     <label>Max CAPE (J/kg) <input type="number" min="0" step="any" required bind:value={inputs.cape} /></label>
-                    <label>Max Kp <input type="number" min="0" max="9" step="any" required bind:value={inputs.kp} /></label>
+                    <label>Kp advisory threshold <input type="number" min="0" max="9" step="any" required bind:value={inputs.kp} /></label>
                     <label>Max low cloud (%) <input type="number" min="0" max="100" step="any" placeholder="Optional" bind:value={inputs.lowCloud} /></label>
                 </div>
             </details>
@@ -89,7 +105,7 @@
                 </div>
             {:else}
                 <div class="actions">
-                    <button type="submit" class="primary">Save settings</button>
+                    <button type="submit" class="primary">{isExampleProfile(editingProfile) ? 'Confirm aircraft limits' : 'Save settings'}</button>
                     <button type="button" class="secondary" on:click={toggleSettings}>Cancel</button>
                     {#if !creatingProfile}
                         <button type="button" class="danger" bind:this={deleteProfileButton} on:click={() => setDeleteConfirmation(true)}>Delete profile</button>
@@ -122,10 +138,17 @@
             {:else if forecast && selectedDay}
                 <div class="forecast-summary">
                     <h2>Next within core limits</h2>
-                    {#if nextWithinLimits}
-                        <p class="next-time">{formatDay(nextWithinLimits.timestamp, forecast.timeZone)} · {formatTime(nextWithinLimits.timestamp, forecast.timeZone)}</p>
+                    {#if nextWindow}
+                        <button type="button" class="secondary next-time" on:click={() => showForecastTime(nextWindow.start)}>
+                            {formatWindow(nextWindow.start, nextWindow.end, forecast.timeZone)}
+                        </button>
+                        <p class="muted">
+                            {nextWindow.start === nextWindow.end
+                                ? 'Single forecast time within limits'
+                                : `Forecast samples ${nextWindow.intervals.size === 1 ? [...nextWindow.intervals][0] : '1–3'} h apart`}
+                        </p>
                     {:else}
-                        <p>No confirmed step within core limits.</p>
+                        <p>No upcoming forecast times within core limits.</p>
                     {/if}
                     <p>Weather model <strong>{forecast.modelLabel}</strong></p>
                     <p class="muted">{forecast.timeZone.replaceAll('_', ' ')} · Weather only</p>
@@ -147,25 +170,33 @@
                 </select>
             </label>
 
-            <div class="steps" aria-label="Forecast times">
+            <div class="steps" aria-label="Forecast times" bind:this={stepsList}>
                 {#each selectedDay.steps as step (step.timestamp)}
-                    <details class="step">
+                    <details class="step" data-timestamp={step.timestamp}>
                         <summary class="step-summary">
                             <time datetime={new Date(step.timestamp).toISOString()}>
                                 {formatTime(step.timestamp, forecast.timeZone)}
                             </time>
                             <span class="step-copy">
                                 <strong class:go={step.status === 'GO'} class:caution={step.status === 'CAUTION'} class:incomplete={step.status === 'INCOMPLETE'} class:no-go={step.status === 'NO-GO'}>{statusLabels[step.status]}</strong>
-                                <span class="muted">{step.reasons[0] ?? ('Wind ' + formatWind(step.windKt) + ' · Gust ' + formatWind(step.gustKt))}</span>
+                                <span class="muted">{step.reasons[0] ?? ('Wind ' + formatWind(step.windKt, step.windDirectionDeg) + ' · Gust ' + formatWind(step.gustKt))}</span>
                             </span>
                         </summary>
                         <dl>
-                            <div><dt>Wind</dt><dd>{formatWind(step.windKt)}</dd></div>
+                            <div><dt>Wind</dt><dd>{formatWind(step.windKt, step.windDirectionDeg)}</dd></div>
                             <div><dt>Gust</dt><dd>{formatWind(step.gustKt)}</dd></div>
                             <div><dt>Precipitation{step.intervalHours ? ' / ' + step.intervalHours + ' h' : ''}</dt><dd>{formatPrecipitation(step.precipMm)}</dd></div>
                             <div><dt>Temperature</dt><dd>{formatTemperature(step.tempC)}</dd></div>
                             <div><dt>CAPE</dt><dd>{formatValue(step.cape, 'J/kg')}</dd></div>
-                            <div><dt>Kp</dt><dd>{step.kp ? formatValue(step.kp.kp) + ' (' + step.kp.source + ')' : 'Unavailable'}</dd></div>
+                            <div>
+                                <dt>Kp advisory</dt>
+                                <dd>
+                                    {step.kp ? formatValue(step.kp.kp) + ' (' + step.kp.source + ')' : 'Unavailable'}
+                                    {#if step.kp && step.kp.kp > activeProfile.maxKp}
+                                        <span class="caution">· Above {activeProfile.maxKp}</span>
+                                    {/if}
+                                </dd>
+                            </div>
                             {#if activeProfile.maxLowCloudCoverPercent !== undefined}
                                 <div><dt>Low cloud cover</dt><dd>{formatValue(step.lowCloudCoverPercent, '%')}</dd></div>
                             {/if}
@@ -174,6 +205,14 @@
                             <ul>
                                 {#each step.reasons.slice(1) as reason}<li>{reason}</li>{/each}
                             </ul>
+                        {/if}
+                        <button type="button" class="secondary map-time" disabled={showingMapTime !== undefined} on:click={() => showMapTime(step.timestamp)}>
+                            {showingMapTime === step.timestamp ? 'Opening map…' : 'Show on map'}
+                        </button>
+                        {#if mapTimeFeedback?.timestamp === step.timestamp}
+                            <p class="muted map-time-feedback" role="status">
+                                {mapTimeFeedback.shown ? 'Windy map time updated.' : 'Windy couldn’t show this time on the map.'}
+                            </p>
                         {/if}
                     </details>
                 {/each}
@@ -190,9 +229,9 @@
     import { fetchForecast, selectForecastModel } from './lib/forecast';
     import { fetchKpForecast } from './lib/kp';
     import { inputsToProfile, profileToInputs } from './lib/profile';
-    import { evaluateForecast } from './lib/scoring';
+    import { evaluateForecast, findNextForecastWindow, precipitationLimitHours } from './lib/scoring';
     import {
-        createProfile, deleteProfile, exportProfiles, importProfiles, loadDisplayUnits, loadProfileState, saveDisplayUnits,
+        createProfile, deleteProfile, exportProfiles, importProfiles, isExampleProfile, loadDisplayUnits, loadProfileState, saveDisplayUnits,
         saveProfileState,
     } from './lib/storage';
     import { celsiusToFahrenheit, knotsToDisplay, millimetersToInches, roundValue } from './lib/units';
@@ -202,6 +241,10 @@
     import type { DisplayUnits, EvaluatedForecastPoint, ForecastDay, ForecastResult, KpPoint, SuitabilityStatus } from './lib/types';
 
     export let selectedLocation: LatLon | null = null;
+    export let placeName: string;
+    export let choosingLocation: boolean;
+    export let toggleLocationPicker: () => void;
+    export let showOnMap: (timestamp: number, model: ForecastModel) => Promise<boolean>;
 
     const statusLabels: Record<SuitabilityStatus, string> = {
         GO: 'Within core limits',
@@ -209,6 +252,7 @@
         INCOMPLETE: 'Incomplete',
         'NO-GO': 'Over limit',
     };
+    const compassPoints = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 
     let { profiles, selectedProfileId } = loadProfileState();
     let activeProfile = profiles.find(profile => profile.id === selectedProfileId) ?? profiles[0];
@@ -234,14 +278,19 @@
     let loading = false;
     let error = '';
     let requestId = 0;
+    let now = Date.now();
     let selectedDayKey = '';
+    let stepsList: HTMLDivElement;
+    let showingMapTime: number | undefined;
+    let mapTimeFeedback: { timestamp: number; shown: boolean } | undefined;
 
     $: activeProfile = profiles.find(profile => profile.id === selectedProfileId) ?? profiles[0];
     $: evaluatedSteps = forecast ? evaluateForecast(forecast.steps, activeProfile, kpPoints, displayUnits) : [];
-    $: nextWithinLimits = evaluatedSteps.find(step => step.status === 'GO');
+    $: nextWindow = findNextForecastWindow(evaluatedSteps.filter(step => step.timestamp >= now));
     $: days = forecast ? groupDays(evaluatedSteps, forecast.timeZone) : [];
     $: selectedDay = days.find(day => day.key === selectedDayKey) ?? days[0];
     $: if (selectedLocation) void loadForecast(selectedLocation, model);
+    $: if (selectedLocation) mapTimeFeedback = undefined;
 
     const updateModel = (product: unknown) => {
         model = selectForecastModel(product, model);
@@ -249,6 +298,7 @@
 
     onMount(() => {
         store.on('product', updateModel);
+        const clock = setInterval(() => { now = Date.now(); }, 60_000);
         let mounted = true;
         void fetchKpForecast().then(result => {
             if (mounted) {
@@ -257,6 +307,7 @@
             }
         });
         return () => {
+            clearInterval(clock);
             mounted = false;
             requestId++;
             store.off('product', updateModel);
@@ -269,7 +320,6 @@
         forecast = null;
         loading = true;
         error = '';
-        selectedDayKey = '';
 
         try {
             const result = await fetchForecast(location, product, useCache);
@@ -299,6 +349,28 @@
 
     const selectDay = (event: Event) => {
         selectedDayKey = (event.currentTarget as HTMLSelectElement).value;
+    };
+
+    const showForecastTime = async (timestamp: number) => {
+        const day = days.find(day => day.steps.some(step => step.timestamp === timestamp));
+        if (!day) return;
+
+        selectedDayKey = day.key;
+        await tick();
+        const details = stepsList?.querySelector<HTMLDetailsElement>(`[data-timestamp="${timestamp}"]`);
+        if (details) {
+            details.open = true;
+            details.querySelector('summary')?.focus();
+        }
+    };
+
+    const showMapTime = async (timestamp: number) => {
+        const point = selectedLocation;
+        showingMapTime = timestamp;
+        mapTimeFeedback = undefined;
+        const shown = await showOnMap(timestamp, model).catch(() => false);
+        showingMapTime = undefined;
+        if (point === selectedLocation) mapTimeFeedback = { timestamp, shown };
     };
 
     const selectProfile = (event: Event) => {
@@ -406,6 +478,7 @@
         let profile;
         try {
             profile = inputsToProfile(inputs, editingProfile, displayUnits);
+            if (isExampleProfile(editingProfile) || editingProfile.example === false) profile.example = false;
         } catch (err) {
             settingsError = err instanceof Error ? err.message : 'Check the profile limits.';
             return;
@@ -445,6 +518,16 @@
             .format(timestamp);
     }
 
+    function formatWindow(start: number, end: number, timeZone: string): string {
+        const startDay = formatDay(start, timeZone);
+        const startLabel = `${startDay} · ${formatTime(start, timeZone)}`;
+        if (start === end) return startLabel;
+
+        const endDay = formatDay(end, timeZone);
+        const endTime = formatTime(end, timeZone);
+        return `${startLabel} to ${endDay === startDay ? endTime : `${endDay} · ${endTime}`}`;
+    }
+
     function groupDays(steps: EvaluatedForecastPoint[], timeZone: string): ForecastDay[] {
         const formatKey = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
         const byDay = new Map<string, ForecastDay>();
@@ -471,8 +554,13 @@
         return value === undefined ? 'Unavailable' : [roundValue(value, decimals), unit].filter(part => part !== '').join(' ');
     }
 
-    $: formatWind = (value: number | undefined) =>
-        formatValue(value === undefined ? undefined : knotsToDisplay(value, displayUnits.wind), displayUnits.wind);
+    $: formatWind = (value: number | undefined, direction?: number) => {
+        const speed = formatValue(value === undefined ? undefined : knotsToDisplay(value, displayUnits.wind), displayUnits.wind);
+        if (!value || direction === undefined) return speed;
+
+        const compassPoint = compassPoints[Math.round(direction / 22.5) % compassPoints.length];
+        return `${speed} from ${compassPoint} (${Math.round(direction) % 360}°)`;
+    };
 
     $: formatTemperature = (value: number | undefined) =>
         formatValue(value !== undefined && displayUnits.temperature === 'F' ? celsiusToFahrenheit(value) : value, '°' + displayUnits.temperature);
@@ -488,12 +576,14 @@
 <style>
     .forecast-panel { display: grid; gap: 12px; padding-bottom: 18px; font-size: 14px; color: #f5f6f7; }
     .context { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; }
-    .coordinates { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
-    .profile-picker { grid-column: 1 / -1; }
-    .profile-picker, .day-picker { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+    .coordinates { display: block; font-variant-numeric: tabular-nums; }
+    .place-name, strong.coordinates { display: block; font-size: 16px; overflow-wrap: anywhere; }
+    .context-note, .profile-controls { grid-column: 1 / -1; }
+    .profile-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+    .day-picker { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
     .muted { color: #c5cbd1; font-size: 12px; line-height: 1.4; }
     .forecast-summary { display: grid; gap: 4px; padding: 10px 0; border-block: 1px solid #ffffff30; }
-    .next-time { font-size: 17px; font-weight: 700; }
+    button.next-time { justify-self: start; font-size: 17px; text-align: left; }
     h2, h3, p { margin: 0; }
     h2 { font-size: 15px; }
     h3 { font-size: 14px; }
@@ -528,6 +618,8 @@
     .step-summary::-webkit-details-marker { display: none; }
     .step-summary::after { content: '+'; color: #c5cbd1; padding-inline: 5px; }
     .step[open] > summary::after { content: '−'; }
+    .map-time { margin: 0 0 8px 8px; }
+    .map-time-feedback { padding: 0 8px 8px; }
     .step-copy { display: grid; gap: 2px; }
     time { font-weight: 700; font-variant-numeric: tabular-nums; }
     .go { color: #a2e6ae; }

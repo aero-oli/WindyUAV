@@ -20,7 +20,7 @@ export const selectForecastModel = (product: unknown, fallback: ForecastModel = 
 
 interface WindyPointForecast {
     data?: Record<string, unknown>;
-    header?: { model?: string };
+    header?: { model?: string; step?: number };
     celestial?: { TZname?: string };
 }
 
@@ -51,11 +51,13 @@ export const normaliseWindyForecast = (payload: unknown, model: ForecastModel): 
         }
 
         const wind = readNumberAt(data, 'wind', index);
+        const windDir = readNumberAt(data, 'windDir', index);
         const gust = readNumberAt(data, 'windGust', index);
         const temperature = readNumberAt(data, 'temperature', index);
         steps.push({
             timestamp,
             windKt: wind === undefined ? undefined : metersPerSecondToKnots(wind),
+            windDirectionDeg: windDir !== undefined && windDir >= 0 && windDir <= 360 ? windDir % 360 : undefined,
             gustKt: gust === undefined ? undefined : metersPerSecondToKnots(gust),
             tempC: temperature === undefined ? undefined : kelvinToCelsius(temperature),
             precipMm: readNumberAt(data, 'precipAmount', index),
@@ -70,17 +72,24 @@ export const normaliseWindyForecast = (payload: unknown, model: ForecastModel): 
     }
 
     steps.sort((a, b) => a.timestamp - b.timestamp);
-    steps.forEach((step, index) => {
-        const previous = steps[index - 1];
-        if (previous && step.timestamp > previous.timestamp) {
-            step.intervalHours = (step.timestamp - previous.timestamp) / 3_600_000;
-        }
+    const uniqueSteps = steps.filter((step, index) => step.timestamp !== steps[index - 1]?.timestamp);
+    const gaps = uniqueSteps.map((step, index) =>
+        (step.timestamp - (uniqueSteps[index - 1]?.timestamp ?? step.timestamp)) / 3_600_000,
+    );
+    const reportedInterval = header?.step === 1 || header?.step === 3 ? header.step : undefined;
+    const hasHourlySteps = gaps.includes(1);
+    uniqueSteps.forEach((step, index) => {
+        const gap = gaps[index];
+        // A three-hour jump in an hourly forecast may be a gap, not a longer accumulation.
+        if (gap === 1) step.intervalHours = 1;
+        else if (reportedInterval) step.intervalHours = reportedInterval;
+        else if (gap === 3 && !hasHourlySteps) step.intervalHours = 3;
     });
 
     return {
         modelLabel: (header?.model || model).toUpperCase(),
         timeZone: readTimeZone(celestial?.TZname),
-        steps,
+        steps: uniqueSteps,
     };
 };
 

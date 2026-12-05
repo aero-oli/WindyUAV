@@ -11,28 +11,51 @@
         {title}
     </button>
 
-    <App bind:selectedLocation />
+    <App {selectedLocation} {placeName} {choosingLocation} {toggleLocationPicker} {showOnMap} />
 </section>
 
 <script lang="ts">
     import bcast from '@windy/broadcast';
-    import { getGPSlocation } from '@windy/geolocation';
     import { map, markers } from '@windy/map';
     import { setUrl } from '@windy/location';
+    import { get as getPlaceName } from '@windy/reverseName';
+    import { isMobile } from '@windy/rootScope';
     import { singleclick } from '@windy/singleclick';
-    import { isValidLatLonObj } from '@windy/utils';
+    import store from '@windy/store';
     import { onDestroy, onMount } from 'svelte';
 
     import App from './App.svelte';
     import config from './pluginConfig';
 
     import type { LatLon } from '@windy/interfaces';
+    import type { ForecastModel } from './lib/forecast';
 
     const { name, title } = config;
 
     let marker: L.Marker | null = null;
     let selectedLocation: LatLon | null = null;
-    let locationRequest = 0;
+    let placeName = '';
+    let choosingLocation = false;
+
+    const showMap = (show: boolean) => {
+        if (!isMobile) return;
+        // Windy's BottomSlide accepts the installed plugin name. Its types list internal names only.
+        bcast.emit('rqstHalfOpen', name as Parameters<typeof bcast.emit<'rqstHalfOpen'>>[1], show, true);
+    };
+
+    const toggleLocationPicker = () => {
+        choosingLocation = !choosingLocation;
+        showMap(choosingLocation);
+    };
+
+    const updatePlaceName = async (point: LatLon) => {
+        try {
+            const result = await getPlaceName(point);
+            if (point === selectedLocation && result.nameValid) placeName = result.name;
+        } catch {
+            // Keep the coordinates visible while reverse geocoding is unavailable.
+        }
+    };
 
     const hideMarker = () => {
         if (marker) {
@@ -42,8 +65,12 @@
     };
 
     const setLocation = ({ lat, lon }: LatLon) => {
-        locationRequest++;
+        if (choosingLocation) toggleLocationPicker();
+        if (selectedLocation?.lat === lat && selectedLocation.lon === lon) return;
+
         selectedLocation = { lat, lon };
+        placeName = '';
+        void updatePlaceName(selectedLocation);
         setUrl(name, { lat, lon });
 
         hideMarker();
@@ -57,25 +84,48 @@
         });
     };
 
-    export const onopen = (location?: LatLon) => {
-        if (isValidLatLonObj(location)) {
-            setLocation(location);
+    const revealPoint = ({ lat, lon }: LatLon) => {
+        if (!map.getBounds().contains([lat, lon])) map.panTo([lat, lon]);
+    };
+
+    const showOnMap = async (timestamp: number, model: ForecastModel): Promise<boolean> => {
+        const point = selectedLocation;
+        if (!point) return false;
+
+        if (store.get('product') !== model) {
+            await store.set('overlay', 'wind');
+            if (point !== selectedLocation) return false;
+            if (store.get('product') !== model) await store.set('product', model);
+        }
+
+        const calendar = store.get('calendar');
+        if (point !== selectedLocation || store.get('product') !== model ||
+            !calendar || timestamp < calendar.start || timestamp > calendar.end) return false;
+
+        store.set('timestamp', timestamp);
+        if (store.get('timestamp') !== timestamp) return false;
+
+        revealPoint(point);
+        showMap(true);
+        return true;
+    };
+
+    const coordinate = (value: unknown): number => {
+        if (typeof value === 'number') return value;
+        return typeof value === 'string' && value.trim() ? Number(value) : NaN;
+    };
+
+    export const onopen = (location?: { lat?: unknown; lon?: unknown }) => {
+        const lat = coordinate(location?.lat);
+        const lon = coordinate(location?.lon);
+        if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+            revealPoint({ lat, lon });
+            setLocation({ lat, lon });
             return;
         }
 
-        const request = ++locationRequest;
-        getGPSlocation()
-            .then(loc => {
-                if (request !== locationRequest) return;
-                const zoom = Math.max(8, map.getZoom());
-                map.setView([loc.lat, loc.lon], zoom, { animate: true });
-                setLocation(loc);
-            })
-            .catch(() => {
-                if (request !== locationRequest) return;
-                const center = map.getCenter();
-                setLocation({ lat: center.lat, lon: center.lng });
-            });
+        const center = map.getCenter();
+        setLocation({ lat: center.lat, lon: center.lng });
     };
 
     onMount(() => {
@@ -83,7 +133,7 @@
     });
 
     onDestroy(() => {
-        locationRequest++;
+        selectedLocation = null;
         singleclick.off(name, setLocation);
         hideMarker();
     });

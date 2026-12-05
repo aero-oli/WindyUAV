@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultLimits } from './scoring';
-import { deleteProfile, exportProfiles, importProfiles, loadProfileState, saveProfileState } from './storage';
+import { deleteProfile, exportProfiles, importProfiles, isExampleProfile, loadProfileState, saveProfileState } from './storage';
 
 const existing = { ...defaultLimits, id: 'saved', profileName: 'Existing drone' };
 const incoming = { ...defaultLimits, id: 'other', profileName: 'Travel drone', maxWindKt: 19.125 };
@@ -35,10 +35,30 @@ describe('profile deletion', () => {
         const state = deleteProfile(existing.id, [existing]);
 
         expect(state).toEqual({
-            profiles: [{ ...defaultLimits, id: 'default-uav' }],
+            profiles: [{ ...defaultLimits, id: 'default-uav', example: true }],
             selectedProfileId: 'default-uav',
         });
         expect(loadProfileState()).toEqual(state);
+    });
+});
+
+describe('example profile', () => {
+    const starter = { ...defaultLimits, id: 'default-uav' };
+
+    it('recognises an old starter profile and respects confirmation or previously customised limits', () => {
+        expect(isExampleProfile(starter)).toBe(true);
+        expect(isExampleProfile({ ...starter, maxGustKt: 20 })).toBe(false);
+        const confirmed = { ...starter, example: false };
+        saveProfileState({ profiles: [confirmed], selectedProfileId: confirmed.id });
+        expect(isExampleProfile(loadProfileState().profiles[0])).toBe(false);
+    });
+
+    it('preserves example and confirmed profiles during transfer, even if an ID changes', () => {
+        const confirmed = { ...starter, example: false };
+        const imported = importProfiles(exportProfiles([confirmed, starter]), []);
+        expect(imported.profiles.map(isExampleProfile)).toEqual([false, true]);
+        expect(imported.profiles[1].id).not.toBe(starter.id);
+        expect(importProfiles(exportProfiles([confirmed, starter]), imported.profiles).added).toBe(0);
     });
 });
 

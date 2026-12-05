@@ -6,6 +6,7 @@ const LIMITS_STORAGE_KEY = 'windy-plugin-uav-forecast.limits.v1';
 const PROFILE_STORAGE_KEY = 'windy-plugin-uav-forecast.profiles.v2';
 const SELECTED_PROFILE_STORAGE_KEY = 'windy-plugin-uav-forecast.selectedProfile.v2';
 const UNITS_STORAGE_KEY = 'windy-plugin-uav-forecast.units.v1';
+const DEFAULT_PROFILE_ID = 'default-uav';
 
 export const defaultDisplayUnits: DisplayUnits = {
     wind: 'kt',
@@ -56,8 +57,17 @@ const sanitizeLimits = (value: Partial<UavLimits> | null | undefined): UavLimits
 
 const createDefaultProfile = (): UavProfile => ({
     ...defaultLimits,
-    id: 'default-uav',
+    id: DEFAULT_PROFILE_ID,
+    example: true,
 });
+
+export const isExampleProfile = (profile: UavProfile): boolean => {
+    if (typeof profile.example === 'boolean') return profile.example;
+
+    // Older versions saved the starter profile without an example flag.
+    return profile.id === DEFAULT_PROFILE_ID && profile.profileName === defaultLimits.profileName &&
+        profile.maxLowCloudCoverPercent === undefined && numericKeys.every(key => profile[key] === defaultLimits[key]);
+};
 
 const readStoredProfiles = (raw: string): UavProfile[] =>
     (JSON.parse(raw) as Partial<UavProfile>[] | null)
@@ -136,12 +146,13 @@ const readImportedProfile = (value: unknown): UavProfile => {
             .some(limit => limit < 0) ||
         profile.maxKp > 9 || profile.cautionMarginPercent > 100 ||
         profile.minTempC > profile.maxTempC ||
-        (cloud !== undefined && (!Number.isFinite(cloud) || cloud < 0 || cloud > 100))
+        (cloud !== undefined && (!Number.isFinite(cloud) || cloud < 0 || cloud > 100)) ||
+        (profile.example !== undefined && typeof profile.example !== 'boolean')
     ) {
         throw new Error('The file contains a drone profile with invalid limits or a missing name or ID.');
     }
 
-    return {
+    const imported: UavProfile = {
         id: profile.id,
         profileName: profile.profileName,
         maxWindKt: profile.maxWindKt,
@@ -154,10 +165,12 @@ const readImportedProfile = (value: unknown): UavProfile => {
         maxLowCloudCoverPercent: cloud,
         cautionMarginPercent: profile.cautionMarginPercent,
     };
+    if (profile.example !== undefined || isExampleProfile(profile)) imported.example = isExampleProfile(profile);
+    return imported;
 };
 
 const profileContents = (profile: UavProfile): string =>
-    JSON.stringify([profile.profileName, ...numericKeys.map(key => profile[key]), profile.maxLowCloudCoverPercent]);
+    JSON.stringify([profile.profileName, ...numericKeys.map(key => profile[key]), profile.maxLowCloudCoverPercent, isExampleProfile(profile)]);
 
 export const importProfiles = (text: string, currentProfiles: UavProfile[]) => {
     let data: { format?: unknown; version?: unknown; profiles?: unknown } | null;

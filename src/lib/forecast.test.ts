@@ -13,6 +13,7 @@ const payload = {
     data: {
         ts: [firstTime, secondTime, null],
         wind: [7.25, 5.1],
+        windDir: [186.37, 178.18],
         windGust: [null, 11.77],
         temperature: [275.27, 286.75],
         precipAmount: [0, 0.48],
@@ -57,9 +58,27 @@ describe('Windy point forecast', () => {
         expect(result.steps).toHaveLength(2);
         expect(result.steps[0]).toMatchObject({ timestamp: firstTime, precipMm: 0, gustKt: undefined });
         expect(result.steps[0].windKt).toBeCloseTo(14.0929);
+        expect(result.steps[0].windDirectionDeg).toBe(186.37);
         expect(result.steps[0].tempC).toBeCloseTo(2.12);
         expect(result.steps[1]).toMatchObject({ timestamp: secondTime, intervalHours: 3, precipMm: 0.48, convPrecipMm: 0.08 });
         expect(result.steps[1].gustKt).toBeCloseTo(22.879);
+    });
+
+    it('accepts north at either end of the compass and ignores invalid or missing wind directions', () => {
+        const data = { ...payload.data, ts: [0, 1, 2, 3, 4], windDir: [0, 360, -1, 361, null] };
+        const result = normaliseWindyForecast({ ...payload, data }, 'ecmwf');
+        expect(result.steps.map(step => step.windDirectionDeg)).toEqual([0, 0, undefined, undefined, undefined]);
+    });
+
+    it('uses the reported interval at the start and through a gap in an hourly forecast', () => {
+        const result = normaliseWindyForecast({ ...payload, header: { model: 'ECMWF', step: 1 } }, 'ecmwf');
+        expect(result.steps.map(step => step.intervalHours)).toEqual([1, 1]);
+    });
+
+    it('leaves a three-hour gap in otherwise hourly data unknown without an interval from Windy', () => {
+        const data = { ...payload.data, ts: [firstTime, firstTime + 3_600_000, firstTime + 4 * 3_600_000] };
+        const result = normaliseWindyForecast({ ...payload, data }, 'ecmwf');
+        expect(result.steps.map(step => step.intervalHours)).toEqual([undefined, 1, undefined]);
     });
 
     it('rejects missing times and gives a known fallback if the time zone is invalid', () => {
