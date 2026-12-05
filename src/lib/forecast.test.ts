@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { fetchForecast, normaliseWindyForecast, selectForecastModel } from './forecast';
+import { fetchForecast, normaliseWindyForecast, readWindyForecastInterval, selectForecastModel } from './forecast';
 import { getPointForecastData } from '@windy/fetch';
 
 vi.mock('@windy/fetch', () => ({ getPointForecastData: vi.fn() }));
@@ -33,6 +33,26 @@ describe('Windy point forecast', () => {
     it('follows a supported model when Windy switches back to a weather layer', () => {
         expect(selectForecastModel('ukv', 'ecmwf')).toBe('ukv');
         expect(selectForecastModel('iconEu', 'ukv')).toBe('iconEu');
+    });
+
+    it.each([true, false])('uses the current Windy interval preference when it is %s', hourly => {
+        const get = vi.fn().mockReturnValueOnce(hourly);
+
+        expect(readWindyForecastInterval(get)).toBe(hourly ? 1 : 3);
+        expect(get).toHaveBeenCalledExactlyOnceWith('detailDefault1h');
+    });
+
+    it('falls back to the older interval preference when the current key throws', () => {
+        const get = vi.fn().mockImplementationOnce(() => { throw new TypeError('Unknown store key'); }).mockReturnValueOnce(true);
+
+        expect(readWindyForecastInterval(get)).toBe(1);
+        expect(get).toHaveBeenNthCalledWith(2, 'detail1h');
+    });
+
+    it('defaults to three hours when Windy has neither interval preference', () => {
+        const get = () => { throw new TypeError('Unknown store key'); };
+
+        expect(readWindyForecastInterval(get)).toBe(3);
     });
 
     it.each([1, 3] as const)('requests %i-hour steps without the legacy detail include', async interval => {

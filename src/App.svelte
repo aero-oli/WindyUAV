@@ -262,7 +262,7 @@
     import { onMount, tick } from 'svelte';
 
     import { daylightFor } from './lib/daylight';
-    import { fetchForecast, selectForecastModel } from './lib/forecast';
+    import { fetchForecast, readWindyForecastInterval, selectForecastModel } from './lib/forecast';
     import { fetchKpForecast } from './lib/kp';
     import { inputsToProfile, profileToInputs } from './lib/profile';
     import { evaluateForecast, findNextForecastWindow, precipitationLimitHours } from './lib/scoring';
@@ -312,7 +312,8 @@
     let importFile: HTMLInputElement;
 
     let model = selectForecastModel(store.get('product'), selectForecastModel(store.get('preferredProduct')));
-    let forecastInterval = loadForecastInterval(store.get('detail1h') === true ? 1 : 3);
+    // The installed Windy declarations predate detailDefault1h.
+    let forecastInterval = loadForecastInterval(readWindyForecastInterval(key => store.get(key as Parameters<typeof store.get>[0])));
     let forecast: ForecastResult | null = null;
     let kpPoints: KpPoint[] = [];
     let kpLoading = true;

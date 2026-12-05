@@ -18,6 +18,20 @@ const weatherModels: readonly ForecastModel[] = [
 export const selectForecastModel = (product: unknown, fallback: ForecastModel = 'ecmwf'): ForecastModel =>
     weatherModels.find(model => model === product) ?? fallback;
 
+const intervalPreferenceKeys = ['detailDefault1h', 'detail1h'] as const;
+
+export const readWindyForecastInterval = (get: (key: (typeof intervalPreferenceKeys)[number]) => unknown): ForecastInterval => {
+    for (const key of intervalPreferenceKeys) {
+        try {
+            const hourly = get(key);
+            if (typeof hourly === 'boolean') return hourly ? 1 : 3;
+        } catch {
+            // Windy throws when its client does not recognise a store key.
+        }
+    }
+    return 3;
+};
+
 interface WindyPointForecast {
     data?: Record<string, unknown>;
     header?: { model?: string; step?: number };
