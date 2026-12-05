@@ -11,7 +11,7 @@ Pick a point on the Windy map and check the forecast against the limits you set 
 ## Install in Windy
 
 1. Sign in to Windy and open [Plugins](https://www.windy.com/plugins).
-2. Choose **Load plugin directly from URL** and paste the [WindyUAV 0.1.9 plugin URL](https://windy-plugins.com/15788978/windy-plugin-uav-forecast/0.1.9/plugin.min.js).
+2. Choose **Load plugin directly from URL** and paste the [WindyUAV 0.1.10 plugin URL](https://windy-plugins.com/15788978/windy-plugin-uav-forecast/0.1.10/plugin.min.js).
 3. Select **Install untrusted plugin**.
 4. Open **WindyUAV** from the Windy menu and pick a point on the map.
 
