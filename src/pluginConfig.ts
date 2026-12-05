@@ -1,8 +1,8 @@
 import type { ExternalPluginConfig } from '@windy/interfaces';
 
-const config: ExternalPluginConfig = {
+const config = {
     name: 'windy-plugin-uav-forecast',
-    version: '0.1.10',
+    version: '0.1.11',
     icon: '🚁',
     title: 'WindyUAV',
     description: 'Weather-only UAV flight suitability checks for a selected Windy map point.',
@@ -16,6 +16,6 @@ const config: ExternalPluginConfig = {
     listenToSingleclick: true,
     routerPath: '/uav-forecast/:lat?/:lon?',
     private: true,
-};
+} satisfies ExternalPluginConfig;
 
 export default config;

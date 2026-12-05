@@ -1,4 +1,7 @@
+import type { Daylight } from './daylight';
+
 export type SuitabilityStatus = 'GO' | 'CAUTION' | 'INCOMPLETE' | 'NO-GO';
+export type MapTimeResult = 'shown' | 'height-unavailable' | 'unavailable';
 
 export interface UavLimits {
     profileName: string;
@@ -70,10 +73,12 @@ export interface EvaluatedForecastPoint extends ForecastPoint {
     kp?: KpPoint;
     status: SuitabilityStatus;
     reasons: string[];
+    missingChecks: string[];
 }
 
 export interface ForecastDay {
     key: string;
     label: string;
     steps: EvaluatedForecastPoint[];
+    daylight: Daylight;
 }

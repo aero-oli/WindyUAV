@@ -39,6 +39,7 @@ describe('scoring', () => {
         expect(result.status).toBe('NO-GO');
         expect(result.reasons[0]).toBe('Gust 25 kt > 22 kt limit');
         expect(result.reasons).toContain('Wind unavailable');
+        expect(result.missingChecks).toEqual(['Wind', 'Precipitation', 'Temperature']);
     });
 
     it('uses display units in the reason without changing the rating', () => {
@@ -94,6 +95,7 @@ describe('scoring', () => {
 
         expect(result.status).toBe('INCOMPLETE');
         expect(result.reasons).toContain('Low cloud cover unavailable');
+        expect(result.missingChecks).toEqual(['Low cloud cover']);
     });
 
     it('handles zero precipitation and negative temperature limits', () => {
@@ -113,16 +115,38 @@ describe('next forecast window', () => {
         const points = [
             atHour(22, { gustKt: 30 }), atHour(23), atHour(24), atHour(25, { gustKt: 30 }), atHour(26),
         ];
-        expect(findNextForecastWindow(evaluateForecast(points, defaultLimits))).toEqual({
+        expect(findNextForecastWindow(evaluateForecast(points, defaultLimits))).toMatchObject({
             start: 23 * hour, end: 24 * hour, intervals: new Set([1]),
+            ending: { kind: 'rating', step: { timestamp: 25 * hour, status: 'NO-GO' } },
         });
     });
 
     it('keeps an isolated time separate from passing times beyond a forecast gap', () => {
         const points = [atHour(12), atHour(15), atHour(16)];
         expect(findNextForecastWindow(evaluateForecast(points, defaultLimits))).toEqual({
-            start: 12 * hour, end: 12 * hour, intervals: new Set(),
+            start: 12 * hour, end: 12 * hour, intervals: new Set(), ending: { kind: 'gap' },
         });
         expect(findNextForecastWindow(evaluateForecast([atHour(12, { windKt: undefined })], defaultLimits))).toBeUndefined();
+    });
+
+    it('skips night samples and explains the daylight cutoff between readings', () => {
+        const points = [5, 8, 11, 14, 17].map(h => atHour(h, { intervalHours: 3 }));
+        const daylight = { sunrise: 9 * hour, sunset: 16 * hour };
+        const byTime = new Map(points.map(point => [point.timestamp, daylight]));
+        expect(findNextForecastWindow(evaluateForecast(points, defaultLimits), byTime)).toEqual({
+            start: 11 * hour, end: 14 * hour, intervals: new Set([3]),
+            ending: { kind: 'sunset', timestamp: 16 * hour },
+        });
+    });
+
+    it('keeps daytime samples apart when a short night starts after midnight between them', () => {
+        const points = [atHour(23), atHour(26, { intervalHours: 3 })];
+        const byTime = new Map([
+            [23 * hour, { polarDay: true }],
+            [26 * hour, { sunset: 24.5 * hour, sunrise: 25 * hour }],
+        ]);
+        expect(findNextForecastWindow(evaluateForecast(points, defaultLimits), byTime)).toMatchObject({
+            start: 23 * hour, end: 23 * hour, ending: { kind: 'sunset', timestamp: 24.5 * hour },
+        });
     });
 });

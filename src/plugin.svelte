@@ -26,9 +26,11 @@
 
     import App from './App.svelte';
     import config from './pluginConfig';
+    import { pointFromRoute } from './lib/site';
 
     import type { LatLon } from '@windy/interfaces';
     import type { ForecastModel } from './lib/forecast';
+    import type { MapTimeResult } from './lib/types';
 
     const { name, title } = config;
 
@@ -88,39 +90,39 @@
         if (!map.getBounds().contains([lat, lon])) map.panTo([lat, lon]);
     };
 
-    const showOnMap = async (timestamp: number, model: ForecastModel): Promise<boolean> => {
+    const showOnMap = async (timestamp: number, model: ForecastModel, atHeight: boolean): Promise<MapTimeResult> => {
         const point = selectedLocation;
-        if (!point) return false;
+        if (!point) return 'unavailable';
 
-        if (store.get('product') !== model) {
+        if (store.get('product') !== model || (atHeight && store.get('overlay') !== 'wind')) {
             await store.set('overlay', 'wind');
-            if (point !== selectedLocation) return false;
+            if (point !== selectedLocation) return 'unavailable';
             if (store.get('product') !== model) await store.set('product', model);
         }
 
         const calendar = store.get('calendar');
         if (point !== selectedLocation || store.get('product') !== model ||
-            !calendar || timestamp < calendar.start || timestamp > calendar.end) return false;
+            !calendar || timestamp < calendar.start || timestamp > calendar.end) return 'unavailable';
+
+        if (atHeight) {
+            if (!store.get('availLevels').includes('100m')) return 'height-unavailable';
+            store.set('level', '100m');
+            if (store.get('level') !== '100m') return 'height-unavailable';
+        }
 
         store.set('timestamp', timestamp);
-        if (store.get('timestamp') !== timestamp) return false;
+        if (store.get('timestamp') !== timestamp) return 'unavailable';
 
         revealPoint(point);
         showMap(true);
-        return true;
-    };
-
-    const coordinate = (value: unknown): number => {
-        if (typeof value === 'number') return value;
-        return typeof value === 'string' && value.trim() ? Number(value) : NaN;
+        return 'shown';
     };
 
     export const onopen = (location?: { lat?: unknown; lon?: unknown }) => {
-        const lat = coordinate(location?.lat);
-        const lon = coordinate(location?.lon);
-        if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
-            revealPoint({ lat, lon });
-            setLocation({ lat, lon });
+        const point = pointFromRoute(location);
+        if (point) {
+            revealPoint(point);
+            setLocation(point);
             return;
         }
 

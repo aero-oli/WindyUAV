@@ -1,4 +1,7 @@
 import { celsiusToFahrenheit, knotsToDisplay, millimetersToInches } from './units';
+import { isDaylight } from './daylight';
+
+import type { Daylight } from './daylight';
 
 import type {
     DisplayUnits,
@@ -34,7 +37,10 @@ const statusRank: Record<SuitabilityStatus, number> = {
 interface Check {
     status: SuitabilityStatus;
     reason?: string;
+    missing?: string;
 }
+
+const unavailable = (field: string): Check => ({ status: 'INCOMPLETE', reason: `${field} unavailable`, missing: field });
 
 const format = (value: number, unit: string): string =>
     [Number(value.toFixed(3)), unit].filter(part => part !== '').join(' ');
@@ -48,7 +54,7 @@ const checkLimit = (
     bound: 'max' | 'min' = 'max',
 ): Check => {
     if (value === undefined || !Number.isFinite(value)) {
-        return { status: 'INCOMPLETE', reason: `${label} unavailable` };
+        return unavailable(label);
     }
 
     const distance = bound === 'max' ? limit - value : value - limit;
@@ -77,11 +83,11 @@ const checkPrecipitation = (point: ForecastPoint, limits: UavLimits, unit: Preci
         return { status: 'NO-GO', reason: 'Precipitation forecast · Dry conditions required' };
     }
     if (precipMm === undefined || !Number.isFinite(precipMm) || precipMm < 0) {
-        return { status: 'INCOMPLETE', reason: 'Precipitation unavailable' };
+        return unavailable('Precipitation');
     }
     if (precipMm === 0) return { status: 'GO' };
     if (intervalHours !== 1 && intervalHours !== 3) {
-        return { status: 'INCOMPLETE', reason: 'Precipitation interval unavailable' };
+        return unavailable('Precipitation interval');
     }
 
     const rate = (mmPerHour: number) => {
@@ -139,6 +145,7 @@ export const evaluateForecastPoint = (
         kp,
         status: checks[0].status,
         reasons,
+        missingChecks: [...new Set(checks.flatMap(check => check.missing ? [check.missing] : []))],
     };
 };
 
@@ -153,18 +160,42 @@ export const evaluateForecast = (
 const kpForTime = (timestamp: number, kpPoints: KpPoint[]): KpPoint | undefined =>
     kpPoints.find(point => timestamp >= point.timestamp && timestamp < point.timestamp + 3 * 3_600_000);
 
-export const findNextForecastWindow = (steps: EvaluatedForecastPoint[]) => {
-    const firstIndex = steps.findIndex(step => step.status === 'GO');
+export type ForecastWindowEnd =
+    | { kind: 'sunset'; timestamp: number }
+    | { kind: 'outside-daylight' | 'gap' }
+    | { kind: 'rating'; step: EvaluatedForecastPoint };
+
+export const findNextForecastWindow = (steps: EvaluatedForecastPoint[], daylight?: ReadonlyMap<number, Daylight>) => {
+    const usableDaylight = (step: EvaluatedForecastPoint) => !daylight || isDaylight(step.timestamp, daylight.get(step.timestamp));
+    const firstIndex = steps.findIndex(step => step.status === 'GO' && usableDaylight(step));
     if (firstIndex === -1) return undefined;
 
     const start = steps[firstIndex].timestamp;
     let end = start;
     const intervals = new Set<number>();
+    let ending: ForecastWindowEnd | undefined;
     for (const step of steps.slice(firstIndex + 1)) {
         const { intervalHours, timestamp, status } = step;
-        if (status !== 'GO' || !intervalHours || timestamp - end !== intervalHours * 3_600_000) break;
+        const sunset = [daylight?.get(end)?.sunset, daylight?.get(timestamp)?.sunset]
+            .find(time => time !== undefined && time > end && time <= timestamp);
+        if (sunset !== undefined) {
+            ending = { kind: 'sunset', timestamp: sunset };
+            break;
+        }
+        if (!intervalHours || timestamp - end !== intervalHours * 3_600_000) {
+            ending = { kind: 'gap' };
+            break;
+        }
+        if (!usableDaylight(step)) {
+            ending = { kind: 'outside-daylight' };
+            break;
+        }
+        if (status !== 'GO') {
+            ending = { kind: 'rating', step };
+            break;
+        }
         end = timestamp;
         intervals.add(intervalHours);
     }
-    return { start, end, intervals };
+    return { start, end, intervals, ending };
 };

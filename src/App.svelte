@@ -9,10 +9,19 @@
                 <strong class="coordinates">{selectedLocation ? formatCoordinates(selectedLocation) : 'No point selected'}</strong>
             {/if}
         </div>
-        <button type="button" class="secondary" aria-expanded={choosingLocation} on:click={toggleLocationPicker}>
-            {choosingLocation ? 'Cancel location change' : 'Change location'}
-        </button>
+        <div class="site-actions">
+            <button type="button" class="secondary" aria-expanded={choosingLocation} on:click={toggleLocationPicker}>
+                {choosingLocation ? 'Cancel location change' : 'Change location'}
+            </button>
+            {#if selectedLocation && !choosingLocation}
+                <button type="button" class="secondary" on:click={copySiteLink}>Copy site link</button>
+            {/if}
+        </div>
         {#if choosingLocation}<p class="muted context-note" role="status">Choose a point on the map.</p>{/if}
+        {#if linkMessage}<p class="muted context-note" role="status">{linkMessage}</p>{/if}
+        {#if manualSiteLink}
+            <input class="context-note" aria-label="Site link" readonly value={manualSiteLink} bind:this={siteLinkInput} />
+        {/if}
         <div class="profile-controls">
             <label class="profile-picker">
                 Drone profile
@@ -137,7 +146,10 @@
                 <button type="button" class="secondary" on:click={retryForecast}>Retry forecast</button>
             {:else if forecast && selectedDay}
                 <div class="forecast-summary">
-                    <h2>Next within core limits</h2>
+                    <div class="window-heading">
+                        <h2>Next within core limits</h2>
+                        <label class="daylight-filter"><input type="checkbox" bind:checked={daylightOnly} /> Daylight only</label>
+                    </div>
                     {#if nextWindow}
                         <button type="button" class="secondary next-time" on:click={() => showForecastTime(nextWindow.start)}>
                             {formatWindow(nextWindow.start, nextWindow.end, forecast.timeZone)}
@@ -147,8 +159,9 @@
                                 ? 'Single forecast time within limits'
                                 : `Forecast samples ${nextWindow.intervals.size === 1 ? [...nextWindow.intervals][0] : '1–3'} h apart`}
                         </p>
+                        {#if nextWindow.ending}<p class="muted">{describeWindowEnd(nextWindow.ending, nextWindow.end, forecast.timeZone)}</p>{/if}
                     {:else}
-                        <p>No upcoming forecast times within core limits.</p>
+                        <p>{daylightOnly ? 'No upcoming daylight forecast times within core limits.' : 'No upcoming forecast times within core limits.'}</p>
                     {/if}
                     <p>Weather model <strong>{forecast.modelLabel}</strong></p>
                     <p class="muted">{forecast.timeZone.replaceAll('_', ' ')} · Weather only</p>
@@ -169,6 +182,7 @@
                     {/each}
                 </select>
             </label>
+            <p class="muted">{formatDaylight(selectedDay.daylight, forecast.timeZone)}</p>
 
             <div class="steps" aria-label="Forecast times" bind:this={stepsList}>
                 {#each selectedDay.steps as step (step.timestamp)}
@@ -179,7 +193,12 @@
                             </time>
                             <span class="step-copy">
                                 <strong class:go={step.status === 'GO'} class:caution={step.status === 'CAUTION'} class:incomplete={step.status === 'INCOMPLETE'} class:no-go={step.status === 'NO-GO'}>{statusLabels[step.status]}</strong>
-                                <span class="muted">{step.reasons[0] ?? ('Wind ' + formatWind(step.windKt, step.windDirectionDeg) + ' · Gust ' + formatWind(step.gustKt))}</span>
+                                {#if step.status !== 'INCOMPLETE'}
+                                    <span class="muted">{step.reasons[0] ?? ('Wind ' + formatWind(step.windKt, step.windDirectionDeg) + ' · Gust ' + formatWind(step.gustKt))}</span>
+                                {/if}
+                                {#if step.missingChecks.length}
+                                    <span class="muted">Missing forecast data for {step.missingChecks.join(', ')}</span>
+                                {/if}
                             </span>
                         </summary>
                         <dl>
@@ -206,13 +225,17 @@
                                 {#each step.reasons.slice(1) as reason}<li>{reason}</li>{/each}
                             </ul>
                         {/if}
-                        <button type="button" class="secondary map-time" disabled={showingMapTime !== undefined} on:click={() => showMapTime(step.timestamp)}>
-                            {showingMapTime === step.timestamp ? 'Opening map…' : 'Show on map'}
-                        </button>
+                        <div class="map-actions">
+                            <button type="button" class="secondary" disabled={showingMapTime !== undefined} on:click={() => showMapTime(step.timestamp)}>
+                                Show on map
+                            </button>
+                            <button type="button" class="secondary" disabled={showingMapTime !== undefined} on:click={() => showMapTime(step.timestamp, true)}>
+                                Wind at 100 m
+                            </button>
+                            <span class="muted">Height above model terrain</span>
+                        </div>
                         {#if mapTimeFeedback?.timestamp === step.timestamp}
-                            <p class="muted map-time-feedback" role="status">
-                                {mapTimeFeedback.shown ? 'Windy map time updated.' : 'Windy couldn’t show this time on the map.'}
-                            </p>
+                            <p class="muted map-time-feedback" role="status">{mapTimeFeedback.message}</p>
                         {/if}
                     </details>
                 {/each}
@@ -226,10 +249,12 @@
     import store from '@windy/store';
     import { onMount, tick } from 'svelte';
 
+    import { daylightFor } from './lib/daylight';
     import { fetchForecast, selectForecastModel } from './lib/forecast';
     import { fetchKpForecast } from './lib/kp';
     import { inputsToProfile, profileToInputs } from './lib/profile';
     import { evaluateForecast, findNextForecastWindow, precipitationLimitHours } from './lib/scoring';
+    import { siteLink } from './lib/site';
     import {
         createProfile, deleteProfile, exportProfiles, importProfiles, isExampleProfile, loadDisplayUnits, loadProfileState, saveDisplayUnits,
         saveProfileState,
@@ -237,14 +262,16 @@
     import { celsiusToFahrenheit, knotsToDisplay, millimetersToInches, roundValue } from './lib/units';
 
     import type { LatLon } from '@windy/interfaces';
+    import type { Daylight } from './lib/daylight';
     import type { ForecastModel } from './lib/forecast';
-    import type { DisplayUnits, EvaluatedForecastPoint, ForecastDay, ForecastResult, KpPoint, SuitabilityStatus } from './lib/types';
+    import type { ForecastWindowEnd } from './lib/scoring';
+    import type { DisplayUnits, EvaluatedForecastPoint, ForecastDay, ForecastResult, KpPoint, MapTimeResult, SuitabilityStatus } from './lib/types';
 
     export let selectedLocation: LatLon | null = null;
     export let placeName: string;
     export let choosingLocation: boolean;
     export let toggleLocationPicker: () => void;
-    export let showOnMap: (timestamp: number, model: ForecastModel) => Promise<boolean>;
+    export let showOnMap: (timestamp: number, model: ForecastModel, atHeight: boolean) => Promise<MapTimeResult>;
 
     const statusLabels: Record<SuitabilityStatus, string> = {
         GO: 'Within core limits',
@@ -280,17 +307,26 @@
     let requestId = 0;
     let now = Date.now();
     let selectedDayKey = '';
+    let daylightOnly = false;
+    let linkMessage = '';
+    let manualSiteLink = '';
+    let siteLinkInput: HTMLInputElement;
     let stepsList: HTMLDivElement;
     let showingMapTime: number | undefined;
-    let mapTimeFeedback: { timestamp: number; shown: boolean } | undefined;
+    let mapTimeFeedback: { timestamp: number; message: string } | undefined;
 
     $: activeProfile = profiles.find(profile => profile.id === selectedProfileId) ?? profiles[0];
     $: evaluatedSteps = forecast ? evaluateForecast(forecast.steps, activeProfile, kpPoints, displayUnits) : [];
-    $: nextWindow = findNextForecastWindow(evaluatedSteps.filter(step => step.timestamp >= now));
-    $: days = forecast ? groupDays(evaluatedSteps, forecast.timeZone) : [];
+    $: days = forecast && selectedLocation ? groupDays(evaluatedSteps, forecast.timeZone, selectedLocation) : [];
+    $: daylightByTime = new Map(days.flatMap(day => day.steps.map(step => [step.timestamp, day.daylight] as const)));
+    $: nextWindow = findNextForecastWindow(evaluatedSteps.filter(step => step.timestamp >= now), daylightOnly ? daylightByTime : undefined);
     $: selectedDay = days.find(day => day.key === selectedDayKey) ?? days[0];
     $: if (selectedLocation) void loadForecast(selectedLocation, model);
-    $: if (selectedLocation) mapTimeFeedback = undefined;
+    $: if (selectedLocation) {
+        mapTimeFeedback = undefined;
+        linkMessage = '';
+        manualSiteLink = '';
+    }
 
     const updateModel = (product: unknown) => {
         model = selectForecastModel(product, model);
@@ -364,13 +400,39 @@
         }
     };
 
-    const showMapTime = async (timestamp: number) => {
+    const copySiteLink = async () => {
+        const point = selectedLocation;
+        if (!point) return;
+
+        const url = siteLink(point);
+        try {
+            await navigator.clipboard.writeText(url);
+            if (point === selectedLocation) {
+                manualSiteLink = '';
+                linkMessage = 'Site link copied.';
+            }
+        } catch {
+            if (point !== selectedLocation) return;
+            manualSiteLink = url;
+            linkMessage = 'Copy the site link from the field below.';
+            await tick();
+            siteLinkInput?.focus();
+            siteLinkInput?.select();
+        }
+    };
+
+    const showMapTime = async (timestamp: number, atHeight = false) => {
         const point = selectedLocation;
         showingMapTime = timestamp;
         mapTimeFeedback = undefined;
-        const shown = await showOnMap(timestamp, model).catch(() => false);
+        const result = await showOnMap(timestamp, model, atHeight).catch(() => 'unavailable');
         showingMapTime = undefined;
-        if (point === selectedLocation) mapTimeFeedback = { timestamp, shown };
+        if (point !== selectedLocation) return;
+
+        let message = 'Windy couldn’t show this time on the map.';
+        if (result === 'shown') message = atHeight ? 'Windy map shows wind at 100 m above model terrain.' : 'Windy map time updated.';
+        if (result === 'height-unavailable') message = 'Wind at 100 m is unavailable for this model.';
+        mapTimeFeedback = { timestamp, message };
     };
 
     const selectProfile = (event: Event) => {
@@ -528,7 +590,29 @@
         return `${startLabel} to ${endDay === startDay ? endTime : `${endDay} · ${endTime}`}`;
     }
 
-    function groupDays(steps: EvaluatedForecastPoint[], timeZone: string): ForecastDay[] {
+    function describeWindowEnd(ending: ForecastWindowEnd, end: number, timeZone: string): string {
+        if (ending.kind === 'gap') return 'A gap in the forecast follows this window.';
+        if (ending.kind === 'outside-daylight') return 'The next reading is outside daylight.';
+        if (ending.kind === 'sunset') return `Daylight ends at ${formatTime(ending.timestamp, timeZone)}.`;
+        if (ending.kind === 'rating') {
+            const { step } = ending;
+            const sameDay = formatDay(step.timestamp, timeZone) === formatDay(end, timeZone);
+            const time = sameDay ? formatTime(step.timestamp, timeZone) : formatWindow(step.timestamp, step.timestamp, timeZone);
+            return `Next reading ${time} · ${statusLabels[step.status]} · ${step.reasons[0]}`;
+        }
+        return '';
+    }
+
+    function formatDaylight(daylight: Daylight, timeZone: string): string {
+        if (daylight.polarDay) return 'Daylight all day';
+        if (daylight.polarNight) return 'No daylight';
+        const { sunrise, sunset } = daylight;
+        if (sunrise === undefined && sunset === undefined) return 'Daylight times unavailable';
+        return [sunrise === undefined ? 'No sunrise' : `Sunrise ${formatTime(sunrise, timeZone)}`,
+            sunset === undefined ? 'No sunset' : `Sunset ${formatTime(sunset, timeZone)}`].join(' · ');
+    }
+
+    function groupDays(steps: EvaluatedForecastPoint[], timeZone: string, site: LatLon): ForecastDay[] {
         const formatKey = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
         const byDay = new Map<string, ForecastDay>();
         for (const step of steps) {
@@ -537,7 +621,7 @@
             if (day) {
                 day.steps.push(step);
             } else {
-                byDay.set(key, { key, label: formatDay(step.timestamp, timeZone), steps: [step] });
+                byDay.set(key, { key, label: formatDay(step.timestamp, timeZone), steps: [step], daylight: daylightFor(step.timestamp, site, timeZone) });
             }
         }
         return Array.from(byDay.values());
@@ -579,10 +663,14 @@
     .coordinates { display: block; font-variant-numeric: tabular-nums; }
     .place-name, strong.coordinates { display: block; font-size: 16px; overflow-wrap: anywhere; }
     .context-note, .profile-controls { grid-column: 1 / -1; }
+    .site-actions { display: grid; gap: 6px; }
     .profile-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
     .day-picker { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
     .muted { color: #c5cbd1; font-size: 12px; line-height: 1.4; }
     .forecast-summary { display: grid; gap: 4px; padding: 10px 0; border-block: 1px solid #ffffff30; }
+    .window-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; }
+    .daylight-filter { display: flex; align-items: center; cursor: pointer; }
+    .daylight-filter input { width: 16px; min-height: 16px; margin: 0 3px 0 0; }
     button.next-time { justify-self: start; font-size: 17px; text-align: left; }
     h2, h3, p { margin: 0; }
     h2 { font-size: 15px; }
@@ -618,7 +706,7 @@
     .step-summary::-webkit-details-marker { display: none; }
     .step-summary::after { content: '+'; color: #c5cbd1; padding-inline: 5px; }
     .step[open] > summary::after { content: '−'; }
-    .map-time { margin: 0 0 8px 8px; }
+    .map-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px 8px; }
     .map-time-feedback { padding: 0 8px 8px; }
     .step-copy { display: grid; gap: 2px; }
     time { font-weight: 700; font-variant-numeric: tabular-nums; }
